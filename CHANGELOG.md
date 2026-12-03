@@ -6,7 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+  ### Features
+
+  - Added AsyncAPI 3 support: `asyncApiUrl` prop / `async-api-url` attribute, alone or alongside the OpenAPI document,
+    with channel and message pages, message directions, servers & security on the home page, sidebar and search indexing
+  - Added a "Schemas" sidebar section merging the OpenAPI and AsyncAPI schemas, and the operations & messages using each schema
+  - "Import file" accepts AsyncAPI documents
+
   ### Fixed
+
+  - Fixed missing React keys in the enum details table
+  - Fixed the `spec-url` attribute name in README.md
 
 ## [1.1.0] - 2026-06-16
 

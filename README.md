@@ -1,5 +1,5 @@
 # Rocket Doc
-Rocket Doc is a React app that generates documentation from an OpenAPI 3.1 files.
+Rocket Doc is a React app that generates documentation from OpenAPI 3.1 files, and from AsyncAPI 3 files for message driven APIs (eg. websockets), alone or side by side with the REST documentation.
 
 <img src="doc/rocket-doc.png" alt="Rocket Doc Logo" width="100"/>
 
@@ -30,6 +30,11 @@ The goal of this project is to provide a simple and easy-to-use tool, with minim
   - [Schemas](#schemas)
   - [Security schemes](#security-schemes)
   - [References](#references)
+- [AsyncAPI support map](#asyncapi-support-map)
+  - [Document structure](#document-structure-1)
+  - [Channels, operations \& messages](#channels-operations--messages)
+  - [Message direction](#message-direction)
+  - [Schemas shared with OpenAPI](#schemas-shared-with-openapi)
 - [Contributing](#contributing)
   - [Installation](#installation)
   - [Running the Application](#running-the-application)
@@ -59,6 +64,8 @@ import { RocketDoc } from '@rocket-doc/app';
 ReactDOM.render(
   <RocketDoc
     specUrl="https://api.example.com/openapi.json"
+    // Optional, an AsyncAPI 3 document rendered alongside the OpenAPI one
+    asyncApiUrl="https://api.example.com/asyncapi.json"
     config={{
       defaultExpandedDepth: 2,
       routerType: "hash"
@@ -86,11 +93,14 @@ The standalone bundle embeds React, ReactDOM and the styles, so nothing else is 
   <body>
     <rocket-doc
      spec-url="https://api.example.com/openapi.json"
+     async-api-url="https://api.example.com/asyncapi.json"
      config='{"defaultExpandedDepth": 2, "routerType": "hash"}'
      />
   </body>
 </html>
 ```
+
+`async-api-url` is optional, and `spec-url` may be omitted to document an AsyncAPI only API.
 
 If you already serve React yourself, use `dist/index.umd.js` instead, which expects `React` and `ReactDOM` as globals:
 
@@ -125,8 +135,9 @@ You can configure the Rocket Doc component using the following options, either a
 | ---------------------------- | ------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`                     | `config`                        | `AppConfig`              | The application configuration object. This can include various settings to customize the behavior and appearance of the documentation. |
 | `logo`                       | `logo`                          | `string`                 | The URL of the logo image to be displayed in the navigation bar.                                                                       |
-| `specUrl`                    | `specUrl`                       | `string`                 | The URL of the OpenAPI specification file to be loaded.                                                                                |
-| `specRequiredSecurity`       | `spec-required-security`        | OpenAPI `SecurityScheme` | The security scheme required to access the OpenAPI specification. It matches the OpenAPI specification for a security scheme.          |
+| `specUrl`                    | `spec-url`                      | `string`                 | The URL of the OpenAPI specification file to be loaded.                                                                                |
+| `asyncApiUrl`                | `async-api-url`                 | `string`                 | The URL of an AsyncAPI 3 specification file, rendered alongside the OpenAPI one (or alone). See [AsyncAPI support map](#asyncapi-support-map). |
+| `specRequiredSecurity`       | `spec-required-security`        | OpenAPI `SecurityScheme` | The security scheme required to access the specifications (OpenAPI and AsyncAPI, a single set of credentials is asked for both). It matches the OpenAPI specification for a security scheme. |
 | `specRequiredSecurityScopes` | `spec-required-security-scopes` | `string[]`               | The scopes required for the security scheme.                                                                                           |
 | `showFileImport`             | `show-file-import`              | `boolean`                | A boolean flag to show or hide the file import option in the UI.                                                                       |
 | `extensions`                 | `extensions`                    | `Extensions`             | An object containing extensions to customize the behavior of the documentation.                                                        |
@@ -151,7 +162,7 @@ Below are the available options:
 
 | Property     | Type                                                                                                                                                | Description                                                                                                                                                                                                                                                    |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| fieldDetails | `(req: { name: string; schema: SchemaObject; fullSpec: OpenAPIObject }) => { component: (null \| React.ComponentType); disablePadding?: boolean; }` | This function is called for every field in a schema.<br/>It takes the name of the field, the OAPI schema and the OAPI fullSpec. It must return a react component (`null` for no row to be rendered), and an optional boolean to disable left aligment padding. |
+| fieldDetails | `(req: { name: string; schema: SchemaObject; fullSpec: OpenAPIObject \| AsyncAPIObject }) => { component: (null \| React.ComponentType); disablePadding?: boolean; }` | This function is called for every field in a schema.<br/>It takes the name of the field, the OAPI schema and the document declaring it (`fullSpec`: the OpenAPI document, or the AsyncAPI one for message payloads and AsyncAPI schemas). It must return a react component (`null` for no row to be rendered), and an optional boolean to disable left aligment padding. |
 
 
 
@@ -191,6 +202,9 @@ The goal of this project is to have minimal dependencies. The following are the 
 - [x] Support for webhooks
 - [x] Dedicated page to manage security keys, shared with "Try it"
 - [x] Responsive/mobile layout
+- [x] AsyncAPI 3 support (channels, messages and their direction, servers & security), alone or alongside OpenAPI
+- [x] Schemas of both documents listed in the sidebar, with the operations & messages using them
+- [ ] Websocket "Try it"
 - [ ] Support for OAuth 2.0 flows (schemes are documented, tokens must be pasted manually)
 - [ ] Customizable theme
 
@@ -303,6 +317,72 @@ Credentials are stored per profile in `localStorage` and shared between the "Sec
 | Remote/URL `$ref`                | None    | Bundle the document beforehand                          |
 | `$ref` siblings (`summary`, ...) | None    | Overrides next to a `$ref` are ignored                  |
 
+# AsyncAPI support map
+
+An [AsyncAPI 3](https://www.asyncapi.com/docs/reference/specification/v3.0.0) document is loaded from `asyncApiUrl`
+(`async-api-url`), or through "Import file": the document kind is detected from its `asyncapi` / `openapi` field.
+AsyncAPI 2.x documents are rejected, their structure (publish/subscribe) differs. Rendering is read-only.
+
+## Document structure
+
+| Field                          | Support | Notes                                                                       |
+| ------------------------------ | ------- | --------------------------------------------------------------------------- |
+| `asyncapi`                     | Full    | 3.x only                                                                    |
+| `info`                         | Full    | Title, version, description (markdown), contact, license, external docs     |
+| `defaultContentType`           | Full    | Used when a message declares no `contentType`                               |
+| `servers`                      | Full    | `protocol://host/pathname`, description, security schemes, on the home page |
+| `servers[].variables`          | None    | Displayed unresolved in the URL                                             |
+| `channels` / `operations`      | Full    | See below                                                                   |
+| `components.schemas`           | Full    | Listed in the "Schemas" sidebar section, see [Schemas shared with OpenAPI](#schemas-shared-with-openapi) |
+| `components.securitySchemes`   | Full    | Every AsyncAPI scheme type is described, nothing is executed                |
+| `bindings` / `traits`          | None    | Ignored                                                                     |
+| `$ref`                         | Full    | Local references, as for OpenAPI                                            |
+
+## Channels, operations & messages
+
+| Field                               | Support | Notes                                                                    |
+| ----------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `channel.address` / `title`         | Full    | Sidebar & `/channels/:id` page                                           |
+| `channel.description` / `summary`   | Full    | Description rendered as markdown                                         |
+| `channel.servers`                   | Full    | Defaults to every server, server URLs include the channel address         |
+| `channel.parameters`                | Full    | Enum, default and description                                            |
+| `channel.messages`                  | Full    | Sidebar & `/channels/:id/messages/:key` page                             |
+| `operation.action` / `channel`      | Full    | Gives the direction of the messages, see [Message direction](#message-direction) |
+| `operation.messages`                | Full    | When omitted the operation applies to every message of its channel       |
+| `operation.reply`                   | Full    | Listed on the message page                                               |
+| `message.payload` / `headers`       | Full    | Schema tree, JSON schema compatible multi format schemas are unwrapped   |
+| `message.examples`                  | Full    | First example payload, an example is generated from the schema otherwise |
+| `message.correlationId`             | Full    | Location and description                                                 |
+| `message.name` / `title` / `summary`| Full    | Display name is the `name`, then the `title`, then the message key       |
+| Avro, RAML, Protobuf payloads       | None    | Reported as unsupported schema formats                                   |
+
+Channels, messages and their operation ids are indexed by the sidebar filter and the search modal (`⌘K`).
+
+## Message direction
+
+AsyncAPI 3 actions describe what the documented application does: a `receive` operation means the API receives the
+message, a `send` operation means the API sends it. As readers are usually clients of the API, the direction is shown
+from their side, with the AsyncAPI action in the tooltip:
+
+| Action    | Badge            | Meaning                                  |
+| --------- | ---------------- | ---------------------------------------- |
+| `receive` | `↑ Client → API` | Sent by clients, received by the API     |
+| `send`    | `↓ API → Client` | Sent by the API, received by clients     |
+
+A message exchanged by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
+
+## Schemas shared with OpenAPI
+
+When both documents are loaded, their `components.schemas` are listed together in the "Schemas" sidebar section:
+
+- a name declared by a single document is kept as is,
+- a name declared by both documents with the same content (key order ignored), including every schema it references
+  recursively, is listed once and rendered from the OpenAPI document,
+- a name declared by both documents with different contents is listed twice: the OpenAPI schema keeps its name (and its
+  `/schemas/:name` URL), the AsyncAPI one is suffixed with ` (AsyncAPI)` (` (AsyncAPI 2)`, ... if that name is taken).
+
+Each schema page lists the REST operations and AsyncAPI messages using it, directly or through other schemas.
+
 # Contributing
 
 Feel free to submit issues or pull requests for any improvements or bug fixes.
@@ -324,6 +404,8 @@ yarn dev
 ```
 
 This will start the application and you can view it in your browser.
+The documents loaded by the dev app can be picked with the `spec` and `asyncapi` query parameters, eg. the bundled
+examples: `http://localhost:5173/?spec=/src/examples/fleet-rest.openapi.yaml&asyncapi=/src/examples/fleet-websocket.asyncapi.yaml`.
 
 ## Quality checks
 
