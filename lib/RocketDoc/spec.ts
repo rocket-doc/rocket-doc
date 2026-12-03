@@ -1,15 +1,19 @@
 import { AuthInformations, getSavedCredential, SavedCredentials, updateAuthValueFromSchemeValue } from "@/components/SecurityRequirement/schemes";
 import usePersistentState from "@/lib/hooks/persistant";
 import { specificationCredentialsDefaultSchemeName, specificationCredentialsKey } from "@/lib/local_storage";
-import { ParseSpecContent } from "@/lib/spec_parsing";
-import { OpenAPIObject, SecuritySchemeObject } from "openapi3-ts/oas31";
+import { ParsedSpec, ParseSpecDocument } from "@/lib/spec_parsing";
+import { SecuritySchemeObject } from "openapi3-ts/oas31";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+// useSpecUrlWithSecurity fetches the specification documents (OpenAPI and/or AsyncAPI) with the
+// credentials required by `security`, a single set of credentials is used for every URL.
+// Each loaded document is passed to `onLoaded`, whose kind is detected from its content.
 export function useSpecUrlWithSecurity(
-  specUrl: string | undefined,
-  setSpec: (v: OpenAPIObject | null) => void,
+  specUrls: (string | undefined)[],
+  onLoaded: (parsed: ParsedSpec) => void,
   security: SecuritySchemeObject | undefined,
 ) {
+  const urls = useMemo(() => specUrls.filter((url): url is string => !!url), [specUrls]);
   const [specError, setError] = useState("")
   const [savedCreds, setSavedCreds] = usePersistentState<SavedCredentials>(specificationCredentialsKey, {});
   const [loadingSpec, setLoadingSpec] = useState(false);
@@ -26,31 +30,36 @@ export function useSpecUrlWithSecurity(
     )
   }, [security, savedCreds])
 
-  // Callback to fetch documentation document
-  const reloadSpec = useCallback(async () => {
-    if (!specUrl) return;
+  const fetchSpec = useCallback(async (specUrl: string): Promise<ParsedSpec> => {
     const url = specUrl.startsWith('http://') || specUrl.startsWith('https://') ? new URL(specUrl) : new URL(specUrl, window.location.origin)
     Object.entries(authInfos.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value))
     const headers = new Headers()
     Object.entries(authInfos.headers ?? {}).forEach(([key, value]) => headers.set(key, value))
 
+    const response = await fetch(url.toString(), { headers, method: "GET" })
+    if (!response.ok) throw new Error(`Unexpected status ${response.status} for ${specUrl}`)
+    return ParseSpecDocument(await response.text(), response.headers.get("content-type") ?? specUrl)
+  }, [authInfos])
+
+  // Callback to fetch documentation documents, documents loaded successfully are kept even if another one fails
+  const reloadSpec = useCallback(async () => {
+    if (urls.length === 0) return;
+
     setLoadingSpec(true)
-    try {
-      const response = await fetch(url.toString(), { headers, method: "GET" })
-      if (!response.ok) throw new Error(`Unexpected status ${response.status}`)
-      setSpec(ParseSpecContent(await response.text(), response.headers.get("content-type") ?? specUrl))
-      setError("")
-    } catch (e) {
-      setError(`Could not load spec: ${e instanceof Error ? e.message : e}`)
-    } finally {
-      setLoadingSpec(false)
-    }
-  }, [specUrl, authInfos, setError, setSpec])
+    const results = await Promise.allSettled(urls.map(fetchSpec))
+    const errors: string[] = []
+    results.forEach((result) => {
+      if (result.status === "fulfilled") onLoaded(result.value)
+      else errors.push(result.reason instanceof Error ? result.reason.message : `${result.reason}`)
+    })
+    setError(errors.length ? `Could not load spec: ${errors.join(", ")}` : "")
+    setLoadingSpec(false)
+  }, [urls, fetchSpec, onLoaded])
 
   // On mount, fetch the spec if no credentials are required
   // or if credentials are required and are saved
   useEffect(() => {
-    if (!specUrl || (security && !getSavedCredential(specificationCredentialsDefaultSchemeName, security, savedCreds))) return
+    if (urls.length === 0 || (security && !getSavedCredential(specificationCredentialsDefaultSchemeName, security, savedCreds))) return
     reloadSpec()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run on mount, reloading is user triggered afterwards
   }, [])

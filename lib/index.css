@@ -115,3 +115,16 @@ body.dark {
     transition: none;
   }
 }
+
+/* Message direction badges, see components/AsyncAPI/Direction.tsx */
+.rd-direction-receive {
+  color: var(--color-post);
+}
+.rd-direction-send {
+  color: var(--color-get);
+}
+.rd-direction-short {
+  min-width: 1.4rem;
+  font-size: 0.85rem;
+  line-height: 1.15rem;
+}

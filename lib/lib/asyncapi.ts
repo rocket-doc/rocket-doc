@@ -359,3 +359,19 @@ export function MessageSchema(
   }
   return { schema: resolved.schema as SchemaObject | ReferenceObject };
 }
+
+// ReplyMessages returns the messages an operation expects as a reply (request/reply pattern).
+// The reply channel defaults to the operation one, every message of that channel is expected
+// when the reply does not list any.
+export function ReplyMessages(spec: AsyncAPIObject, operation: AsyncAPIOperationObject): AsyncMessageEntry[] {
+  const reply = tryGetRef(operation.reply, spec);
+  if (!reply) return [];
+
+  const channel = tryGetRef<AsyncAPIChannelObject>(reply.channel ?? operation.channel, spec);
+  const entry = ExtractChannels(spec).find((candidate) => candidate.channel === channel);
+  if (!entry) return [];
+  if (!reply.messages?.length) return entry.messages;
+
+  const messages = reply.messages.map((message) => tryGetRef<AsyncAPIMessageObject>(message, spec));
+  return entry.messages.filter(({ message }) => messages.includes(message));
+}

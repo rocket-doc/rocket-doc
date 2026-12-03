@@ -1,0 +1,628 @@
+asyncapi: 3.1.0
+info:
+  title: Fleet API websocket
+  version: 2.4.0
+  description: |
+    Every message, in both directions, is a JSON object `{"type": <message type>, "data": <payload>}`.
+
+    Authenticate `/socket` with an `Authorization: Bearer <JWT>` header on the upgrade request.
+    `/websocket/rider`, `/websocket/ble` and `/websocket/operator` take instead a single-use `ticket`
+    query parameter, valid 30 seconds and only on the endpoint it was issued for
+    (`POST /websocket/{endpoint}/tickets`).
+
+    A client message that fails is answered with an `error` message whose `type` is the one of the failed message.
+
+    Messages carrying a `request_id` expect an `ack` with the same `request_id`.
+  contact:
+    name: Fleet API team
+    url: https://example.com/support
+  license:
+    name: MIT
+defaultContentType: application/json
+servers:
+  bearer:
+    host: api.example.com
+    pathname: /v2
+    protocol: wss
+    description: Legacy endpoint, authenticated with the user JWT.
+    security:
+      - $ref: '#/components/securitySchemes/bearer'
+  ticket:
+    host: api.example.com
+    pathname: /v2
+    protocol: wss
+    description: Endpoints authenticated with a single-use ticket.
+    security:
+      - $ref: '#/components/securitySchemes/ticket'
+channels:
+  socket:
+    address: /socket
+    title: Legacy socket
+    description: Legacy socket carrying every message. Prefer the dedicated sockets below.
+    servers:
+      - $ref: '#/servers/bearer'
+    messages:
+      clientAuthentication:
+        $ref: '#/components/messages/clientAuthentication'
+      clientStart:
+        $ref: '#/components/messages/clientStart'
+      clientEnd:
+        $ref: '#/components/messages/clientEnd'
+      clientAck:
+        $ref: '#/components/messages/clientAck'
+      serverStart:
+        $ref: '#/components/messages/serverStart'
+      serverEnd:
+        $ref: '#/components/messages/serverEnd'
+      serverTrip:
+        $ref: '#/components/messages/serverTrip'
+      serverError:
+        $ref: '#/components/messages/serverError'
+  rider:
+    address: /websocket/rider
+    title: Rider
+    description: Rider socket carrying trip actions and server pushes, opened with a ticket from `POST /websocket/rider/tickets`.
+    servers:
+      - $ref: '#/servers/ticket'
+    messages:
+      clientStart:
+        $ref: '#/components/messages/clientStart'
+      clientEnd:
+        $ref: '#/components/messages/clientEnd'
+      clientPause:
+        $ref: '#/components/messages/clientPause'
+      clientAck:
+        $ref: '#/components/messages/clientAck'
+      serverStart:
+        $ref: '#/components/messages/serverStart'
+      serverEnd:
+        $ref: '#/components/messages/serverEnd'
+      serverTrip:
+        $ref: '#/components/messages/serverTrip'
+      serverLock:
+        $ref: '#/components/messages/serverLock'
+      serverError:
+        $ref: '#/components/messages/serverError'
+  ble:
+    address: /websocket/ble
+    title: BLE tunnel
+    description: |
+      `subscribe` to a product to connect it and receive its messages, `unsubscribe` or close the socket to disconnect it.
+      Several products can share the socket. Opened with a ticket from `POST /websocket/ble/tickets`.
+    servers:
+      - $ref: '#/servers/ticket'
+    messages:
+      clientSubscribe:
+        $ref: '#/components/messages/clientSubscribe'
+      clientUnsubscribe:
+        $ref: '#/components/messages/clientUnsubscribe'
+      clientBleMessageFromProduct:
+        $ref: '#/components/messages/clientBleMessageFromProduct'
+      clientAck:
+        $ref: '#/components/messages/clientAck'
+      serverBleMessageToProduct:
+        $ref: '#/components/messages/serverBleMessageToProduct'
+      serverError:
+        $ref: '#/components/messages/serverError'
+  operator:
+    address: /websocket/operator
+    title: Operator
+    description: Operator socket, `subscribe` to products to receive their `vehicle_update`. Opened with a ticket from `POST /websocket/operator/tickets`.
+    servers:
+      - $ref: '#/servers/ticket'
+    messages:
+      clientSubscribe:
+        $ref: '#/components/messages/clientSubscribe'
+      clientUnsubscribe:
+        $ref: '#/components/messages/clientUnsubscribe'
+      serverVehicleUpdate:
+        $ref: '#/components/messages/serverVehicleUpdate'
+      serverError:
+        $ref: '#/components/messages/serverError'
+operations:
+  receiveAuthentication:
+    action: receive
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/clientAuthentication'
+  receiveStart:
+    action: receive
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/clientStart'
+  receiveEnd:
+    action: receive
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/clientEnd'
+  receiveAck:
+    action: receive
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/clientAck'
+  sendStart:
+    action: send
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/serverStart'
+  sendEnd:
+    action: send
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/serverEnd'
+  sendTrip:
+    action: send
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/serverTrip'
+    reply:
+      messages:
+        - $ref: '#/channels/socket/messages/clientAck'
+  sendError:
+    action: send
+    channel:
+      $ref: '#/channels/socket'
+    messages:
+      - $ref: '#/channels/socket/messages/serverError'
+  riderReceiveStart:
+    action: receive
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/clientStart'
+  riderReceiveEnd:
+    action: receive
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/clientEnd'
+  riderReceivePause:
+    action: receive
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/clientPause'
+  riderReceiveAck:
+    action: receive
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/clientAck'
+  riderSendStart:
+    action: send
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/serverStart'
+  riderSendEnd:
+    action: send
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/serverEnd'
+  riderSendTrip:
+    action: send
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/serverTrip'
+    reply:
+      messages:
+        - $ref: '#/channels/rider/messages/clientAck'
+  riderSendLock:
+    action: send
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/serverLock'
+    reply:
+      messages:
+        - $ref: '#/channels/rider/messages/clientAck'
+  riderSendError:
+    action: send
+    channel:
+      $ref: '#/channels/rider'
+    messages:
+      - $ref: '#/channels/rider/messages/serverError'
+  bleReceiveSubscribe:
+    action: receive
+    channel:
+      $ref: '#/channels/ble'
+    messages:
+      - $ref: '#/channels/ble/messages/clientSubscribe'
+  bleReceiveUnsubscribe:
+    action: receive
+    channel:
+      $ref: '#/channels/ble'
+    messages:
+      - $ref: '#/channels/ble/messages/clientUnsubscribe'
+  bleReceiveBleMessageFromProduct:
+    action: receive
+    channel:
+      $ref: '#/channels/ble'
+    messages:
+      - $ref: '#/channels/ble/messages/clientBleMessageFromProduct'
+  bleReceiveAck:
+    action: receive
+    channel:
+      $ref: '#/channels/ble'
+    messages:
+      - $ref: '#/channels/ble/messages/clientAck'
+  bleSendBleMessageToProduct:
+    action: send
+    channel:
+      $ref: '#/channels/ble'
+    messages:
+      - $ref: '#/channels/ble/messages/serverBleMessageToProduct'
+    reply:
+      messages:
+        - $ref: '#/channels/ble/messages/clientAck'
+  bleSendError:
+    action: send
+    channel:
+      $ref: '#/channels/ble'
+    messages:
+      - $ref: '#/channels/ble/messages/serverError'
+  operatorReceiveSubscribe:
+    action: receive
+    channel:
+      $ref: '#/channels/operator'
+    messages:
+      - $ref: '#/channels/operator/messages/clientSubscribe'
+  operatorReceiveUnsubscribe:
+    action: receive
+    channel:
+      $ref: '#/channels/operator'
+    messages:
+      - $ref: '#/channels/operator/messages/clientUnsubscribe'
+  operatorSendVehicleUpdate:
+    action: send
+    channel:
+      $ref: '#/channels/operator'
+    messages:
+      - $ref: '#/channels/operator/messages/serverVehicleUpdate'
+  operatorSendError:
+    action: send
+    channel:
+      $ref: '#/channels/operator'
+    messages:
+      - $ref: '#/channels/operator/messages/serverError'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ticket:
+      type: httpApiKey
+      name: ticket
+      in: query
+      description: Single-use ticket returned by `POST /websocket/{endpoint}/tickets`, valid 30 seconds on that endpoint only.
+  messages:
+    clientAuthentication:
+      name: authentication
+      title: authentication
+      deprecated: true
+      summary: 'Deprecated: authenticate with the Authorization header of the upgrade request instead.'
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [authentication]
+          data:
+            type: string
+            description: User JWT
+    clientStart:
+      name: start
+      title: start
+      summary: Starts a trip on a vehicle.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [start]
+          data:
+            $ref: '#/components/schemas/fleet.StartRequest'
+      examples:
+        - name: start
+          payload:
+            type: start
+            data:
+              vehicle_id: veh_42
+              latitude: 48.8566
+              longitude: 2.3522
+    clientEnd:
+      name: end
+      title: end
+      summary: Ends the current trip.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [end]
+          data:
+            $ref: '#/components/schemas/fleet.EndRequest'
+    clientPause:
+      name: pause
+      title: pause
+      summary: Pauses the current trip, the vehicle is locked but stays booked.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [pause]
+          data:
+            $ref: '#/components/schemas/fleet.TripRef'
+    clientAck:
+      name: ack
+      title: ack
+      summary: Answer to a server message carrying a `request_id`.
+      correlationId:
+        location: $message.payload#/request_id
+      payload:
+        type: object
+        required: [type, data, request_id]
+        properties:
+          type:
+            type: string
+            enum: [ack]
+          data:
+            type: object
+          request_id:
+            type: string
+            format: uuid
+    clientSubscribe:
+      name: subscribe
+      title: subscribe
+      summary: Subscribes to the messages of a product.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [subscribe]
+          data:
+            $ref: '#/components/schemas/fleet.ProductRef'
+    clientUnsubscribe:
+      name: unsubscribe
+      title: unsubscribe
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [unsubscribe]
+          data:
+            $ref: '#/components/schemas/fleet.ProductRef'
+    clientBleMessageFromProduct:
+      name: ble_message_from_product
+      title: ble_message_from_product
+      summary: Forwards a BLE frame received from the product.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [ble_message_from_product]
+          data:
+            $ref: '#/components/schemas/fleet.BleFrame'
+    serverStart:
+      name: start
+      title: start
+      summary: The trip started.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [start]
+          data:
+            $ref: '#/components/schemas/fleet.Trip'
+    serverEnd:
+      name: end
+      title: end
+      summary: The trip ended.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [end]
+          data:
+            $ref: '#/components/schemas/fleet.Trip'
+    serverTrip:
+      name: trip
+      title: trip
+      summary: Trip update. Answer with an `ack` carrying the same `request_id`.
+      correlationId:
+        location: $message.payload#/request_id
+      payload:
+        type: object
+        required: [type, data, request_id]
+        properties:
+          type:
+            type: string
+            enum: [trip]
+          data:
+            $ref: '#/components/schemas/fleet.Trip'
+          request_id:
+            type: string
+            format: uuid
+    serverLock:
+      name: lock
+      title: lock
+      summary: The vehicle was locked. Answer with an `ack` carrying the same `request_id`.
+      correlationId:
+        location: $message.payload#/request_id
+      payload:
+        type: object
+        required: [type, data, request_id]
+        properties:
+          type:
+            type: string
+            enum: [lock]
+          data:
+            $ref: '#/components/schemas/fleet.Vehicle'
+          request_id:
+            type: string
+            format: uuid
+    serverBleMessageToProduct:
+      name: ble_message_to_product
+      title: ble_message_to_product
+      summary: BLE frame to write to the product. Answer with an `ack` carrying the same `request_id`.
+      correlationId:
+        location: $message.payload#/request_id
+      payload:
+        type: object
+        required: [type, data, request_id]
+        properties:
+          type:
+            type: string
+            enum: [ble_message_to_product]
+          data:
+            $ref: '#/components/schemas/fleet.BleFrame'
+          request_id:
+            type: string
+            format: uuid
+    serverVehicleUpdate:
+      name: vehicle_update
+      title: vehicle_update
+      summary: 'Declared, not sent yet: its payload will change.'
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            enum: [vehicle_update]
+          data:
+            $ref: '#/components/schemas/fleet.Vehicle'
+    serverError:
+      name: error
+      title: error
+      summary: Answer to a client message that failed, sent with the type of that message.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type:
+            type: string
+            description: Type of the client message that failed
+          data:
+            type: object
+            required: [error]
+            properties:
+              error:
+                $ref: '#/components/schemas/fleet.ServiceError'
+  schemas:
+    fleet.ServiceError:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/fleet.ErrorCode'
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: string
+    fleet.ErrorCode:
+      type: integer
+      format: int32
+      enum: [0, 1, 2, 3]
+      x-enum-varnames: [UNKNOWN, VEHICLE_UNAVAILABLE, TRIP_NOT_FOUND, PERMISSION_DENIED]
+    fleet.StartRequest:
+      type: object
+      required: [vehicle_id]
+      properties:
+        vehicle_id:
+          type: string
+          description: Identifier of the vehicle to start the trip on
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+    fleet.EndRequest:
+      type: object
+      required: [trip_id]
+      properties:
+        trip_id:
+          type: string
+        photo_url:
+          type: string
+          format: uri
+          description: Photo of the parked vehicle
+    fleet.TripRef:
+      type: object
+      required: [trip_id]
+      properties:
+        trip_id:
+          type: string
+    fleet.ProductRef:
+      type: object
+      required: [product_id]
+      properties:
+        product_id:
+          type: string
+        product_version_id:
+          type: string
+    fleet.BleFrame:
+      type: object
+      properties:
+        product_id:
+          type: string
+        frame:
+          type: string
+          format: byte
+          description: Base64 encoded BLE frame
+    fleet.Trip:
+      type: object
+      properties:
+        id:
+          type: string
+        vehicle:
+          $ref: '#/components/schemas/fleet.Vehicle'
+        status:
+          $ref: '#/components/schemas/fleet.TripStatus'
+        started_at:
+          type: string
+          format: date-time
+        distance:
+          type: integer
+          x-unit: m
+    fleet.TripStatus:
+      type: string
+      enum: [STARTED, PAUSED, ENDED]
+    fleet.Vehicle:
+      type: object
+      description: Vehicle as pushed on the websocket, a lighter version of the REST one.
+      properties:
+        id:
+          type: string
+        battery:
+          type: integer
+          x-unit: '%'
+        locked:
+          type: boolean

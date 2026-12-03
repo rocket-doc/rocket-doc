@@ -1,5 +1,6 @@
 import DeprecatedTooltip from "@/components/DeprecatedTooltip";
 import { MethodBadge } from "@/components/MethodBadge";
+import { AsyncSectionTitle, ChannelRoute, ExtractChannels } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import {
   ExtractOperations,
@@ -9,10 +10,13 @@ import {
   OperationsByTag,
   taglessTag,
 } from "@/lib/operations";
+import { FilterSchemas } from "@/lib/schemas";
 import { IconCaretDownFilled, IconCaretUpFilled, IconCommand } from "@tabler/icons-react";
 import { Collapse, Empty, Input, Tooltip } from "antd";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
+import { ChannelsSection } from "./Channels";
+import { SchemasSection } from "./Schemas";
 
 function OperationRow({ operation }: { operation: Operation }) {
   return (<Tooltip
@@ -35,6 +39,10 @@ function OperationRow({ operation }: { operation: Operation }) {
 // Collapse keys are prefixed to stay unique between the operations & webhooks sections
 function collapseKey(prefix: string, tag: string): string {
   return `${prefix}:${tag}`;
+}
+
+function channelCollapseKey(channelId: string): string {
+  return collapseKey("channels", channelId);
 }
 
 function allCollapseKeys(prefix: string, operationsByTag: OperationsByTag): string[] {
@@ -78,8 +86,12 @@ function TagSection({ prefix, operationsByTag, tagDescriptions, activeKeys, setA
   </>)
 }
 
+function SectionTitle({ children }: { children: string }) {
+  return <div className="px-2 pt-3 pb-1 text-xs uppercase tracking-wide opacity-60">{children}</div>;
+}
+
 export default function Paths() {
-  const { spec } = useContext(SpecContext);
+  const { spec, asyncSpec, schemas } = useContext(SpecContext);
   const { pathname } = useLocation();
   const [filter, setFilter] = useState<string>("");
   // `null` means "not customized yet", every tag is then expanded
@@ -92,10 +104,17 @@ export default function Paths() {
 
   const operations = useMemo(() => ExtractOperations(spec, filter), [spec, filter]);
   const webhooks = useMemo(() => ExtractWebhooks(spec, filter), [spec, filter]);
+  const channels = useMemo(() => ExtractChannels(asyncSpec, filter), [asyncSpec, filter]);
+  const filteredSchemas = useMemo(() => FilterSchemas(schemas, filter), [schemas, filter]);
+  const [schemasOpen, setSchemasOpen] = useState(false);
 
   const everyKey = useMemo(
-    () => [...allCollapseKeys("paths", operations), ...allCollapseKeys("webhooks", webhooks)],
-    [operations, webhooks]
+    () => [
+      ...allCollapseKeys("paths", operations),
+      ...allCollapseKeys("webhooks", webhooks),
+      ...channels.map(({ id }) => channelCollapseKey(id)),
+    ],
+    [operations, webhooks, channels]
   );
   const effectiveKeys = activeKeys ?? everyKey;
 
@@ -108,18 +127,25 @@ export default function Paths() {
     ]
       .filter(({ operations }) => operations.some((operation) => OperationRoute(operation) === pathname))
       .map(({ prefix, tag }) => collapseKey(prefix, tag));
+    activeTags.push(
+      ...channels
+        .filter(({ id }) => pathname === ChannelRoute(id) || pathname.startsWith(`${ChannelRoute(id)}/`))
+        .map(({ id }) => channelCollapseKey(id))
+    );
 
     if (activeTags.length === 0) return;
     setActiveKeys((keys) => (keys === null ? null : Array.from(new Set([...keys, ...activeTags]))));
-  }, [pathname, operations, webhooks]);
+  }, [pathname, operations, webhooks, channels]);
 
-  if (!spec) return null;
+  if (!spec && !asyncSpec) return null;
+  // Section titles are only needed when both REST & AsyncAPI documents are shown
+  const titled = !!spec && !!asyncSpec;
   return (
     <div className="flex flex-col pb-4">
       <div className="sticky top-0 z-10 rd-sidebar py-2 px-2 w-full flex flex-col justify-center items-center gap-1 border-b" style={{ borderColor: "var(--rd-sidebar-border)" }}>
         <Input
           allowClear
-          placeholder="Filter operations"
+          placeholder={asyncSpec ? "Filter operations, messages & schemas" : "Filter operations & schemas"}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           className="w-full"
@@ -140,9 +166,10 @@ export default function Paths() {
           </div>
         </div>
       </div>
-      {operations.length === 0 && webhooks.length === 0 && (
-        <Empty className="mt-4" description={<span className="opacity-70">No operation found</span>} />
+      {operations.length === 0 && webhooks.length === 0 && channels.length === 0 && filteredSchemas.length === 0 && (
+        <Empty className="mt-4" description={<span className="opacity-70">Nothing found</span>} />
       )}
+      {titled && operations.length > 0 && <SectionTitle>REST</SectionTitle>}
       <TagSection
         prefix="paths"
         operationsByTag={operations}
@@ -160,6 +187,16 @@ export default function Paths() {
           setActiveKeys={setActiveKeys}
         />
       </>}
+      {channels.length > 0 && <>
+        {(titled || webhooks.length > 0) && <SectionTitle>{AsyncSectionTitle(asyncSpec!)}</SectionTitle>}
+        <ChannelsSection channels={channels} collapseKey={channelCollapseKey} activeKeys={effectiveKeys} setActiveKeys={setActiveKeys} />
+      </>}
+      {filteredSchemas.length > 0 && <SchemasSection
+        schemas={filteredSchemas}
+        // Matching schemas are revealed while filtering
+        open={schemasOpen || filter.trim() !== ""}
+        setOpen={setSchemasOpen}
+      />}
     </div>
   )
 }

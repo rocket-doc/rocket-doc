@@ -1,12 +1,12 @@
 import { SpecContext } from "@/lib/context";
-import { ParseSpecContent } from "@/lib/spec_parsing";
+import { ParseSpecDocument } from "@/lib/spec_parsing";
 import { IconFileArrowLeft } from "@tabler/icons-react";
 import { useContext, useState } from "react";
 
 const acceptedExtensions = ['.json', '.yaml', '.yml'];
 
 export function FileLoader() {
-  const { setSpec } = useContext(SpecContext);
+  const { loadSpec } = useContext(SpecContext);
   const [error, setError] = useState<string | null>(null);
 
   const loadFile = async (file: File) => {
@@ -15,7 +15,8 @@ export function FileLoader() {
       return;
     }
     try {
-      setSpec(ParseSpecContent(await file.text(), file.name));
+      // OpenAPI and AsyncAPI files are told apart by their version field, each replaces the document of its kind
+      loadSpec(ParseSpecDocument(await file.text(), file.name));
       setError(null);
     } catch (e) {
       setError(`Could not parse ${file.name}: ${e instanceof Error ? e.message : e}`);

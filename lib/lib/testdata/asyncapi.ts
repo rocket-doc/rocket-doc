@@ -55,6 +55,7 @@ export const asyncSpec = {
       action: 'send',
       channel: { $ref: '#/channels/rider~1v2' },
       messages: [{ $ref: '#/channels/rider~1v2/messages/clientAck' }],
+      reply: { messages: [{ $ref: '#/channels/rider~1v2/messages/clientAck' }] },
     },
   },
   components: {

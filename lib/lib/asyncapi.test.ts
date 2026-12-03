@@ -10,6 +10,7 @@ import {
   FindMessage,
   MessageRoute,
   MessageSchema,
+  ReplyMessages,
   ResolveAsyncSecuritySchemes,
   ResolveSecurity,
   SearchAsyncAPI,
@@ -148,5 +149,19 @@ describe('MessageSchema', () => {
     expect(MessageSchema({ $ref: '#/components/schemas/Avro' }, asyncSpec)).toEqual({
       unsupportedFormat: 'application/vnd.apache.avro;version=1.9.0',
     });
+  });
+});
+
+describe('ReplyMessages', () => {
+  const operation = (id: string) => (asyncSpec.operations as Record<string, never>)[id];
+
+  it('returns the reply messages of an operation', () => {
+    expect(ReplyMessages(asyncSpec, operation('riderEcho')).map(({ id }) => id)).toEqual(['rider/v2/clientAck']);
+    expect(ReplyMessages(asyncSpec, operation('sendStart'))).toEqual([]);
+  });
+
+  it('defaults to every message of the operation channel', () => {
+    const withReply = { ...operation('sendStart') as object, reply: {} } as never;
+    expect(ReplyMessages(asyncSpec, withReply).map(({ key }) => key)).toEqual(['clientStart', 'serverStart', 'serverError']);
   });
 });
