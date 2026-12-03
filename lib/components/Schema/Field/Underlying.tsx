@@ -1,12 +1,12 @@
 import { ParsedType, ParseType } from "@/lib/types";
-import { OpenAPIObject } from "openapi3-ts/oas31";
+import { SpecDocument } from "@/lib/spec_parsing";
 import { Fragment, ReactNode } from "react";
 import { ColoredType } from "../ColoredType";
 import { ObjectRows } from "../Object";
 
 type FieldUnderlyingProps = {
   depth: number;
-  spec: OpenAPIObject;
+  spec: SpecDocument;
   type: ParsedType;
 }
 

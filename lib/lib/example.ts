@@ -1,13 +1,13 @@
 import { Language } from '@/lib/language';
 import { XMLBuilder } from 'fast-xml-parser';
 import {
-  OpenAPIObject,
   ReferenceObject,
   SchemaObject,
 } from 'openapi3-ts/oas31';
 import { stringify as stringifyYAML } from 'yaml';
 import { JsonValue } from './json';
 import { GetRef } from './ref';
+import { SpecDocument } from './spec_parsing';
 
 type GeneratedExample = { example: JsonValue; refStack: string[] };
 
@@ -52,7 +52,7 @@ function composedSchemas(schema: SchemaObject): (SchemaObject | ReferenceObject)
 
 function GenerateExampleForSchema(
   obj: SchemaObject,
-  spec: OpenAPIObject,
+  spec: SpecDocument,
   refStack: string[]
 ): GeneratedExample {
   const provided = providedExample(obj);
@@ -129,7 +129,7 @@ function GenerateExampleForSchema(
 
 export function GenerateExampleStringForSchema(
   obj: SchemaObject | ReferenceObject | undefined,
-  spec: OpenAPIObject,
+  spec: SpecDocument,
   language: Language
 ): string {
   if (!obj) return '';

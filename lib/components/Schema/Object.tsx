@@ -1,5 +1,6 @@
 import { ParsedType, ParseType } from "@/lib/types";
-import { OpenAPIObject, SchemaObjectType } from "openapi3-ts/oas31";
+import { SchemaObjectType } from "openapi3-ts/oas31";
+import { SpecDocument } from "@/lib/spec_parsing";
 import { ReactNode } from "react";
 import { MarkdownWithUrl } from "../MarkdownWithUrl";
 import { Field } from "./Field/Field";
@@ -7,7 +8,7 @@ import { Field } from "./Field/Field";
 type ObjectRowsProps = {
   type: ParsedType;
   depth: number;
-  spec: OpenAPIObject;
+  spec: SpecDocument;
 }
 
 export function ObjectRows({ type, depth, spec }: ObjectRowsProps): ReactNode {

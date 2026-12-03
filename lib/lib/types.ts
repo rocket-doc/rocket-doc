@@ -1,10 +1,10 @@
 import {
-  OpenAPIObject,
   ReferenceObject,
   SchemaObject,
 } from 'openapi3-ts/oas31';
 import { JsonValue } from './json';
 import { GetRef } from './ref';
+import { SpecDocument } from './spec_parsing';
 
 export type EnumDetail = { varname: string, description?: string, value: JsonValue };
 
@@ -22,7 +22,7 @@ export type ParsedType = {
 
 export function ParseType(
   schema: SchemaObject | ReferenceObject | undefined,
-  spec: OpenAPIObject,
+  spec: SpecDocument,
   currentRefStack?: string[]
 ): ParsedType {
   const [schemaResolved, usedRef] = GetRef(schema, spec);

@@ -2,7 +2,8 @@ import { SpecContext } from "@/lib/context";
 import { useSchemaFromRouter } from "@/lib/hooks/router";
 import { ParseType } from "@/lib/types";
 import { Divider } from "antd";
-import { OpenAPIObject, ReferenceObject, SchemaObject } from "openapi3-ts/oas31";
+import { ReferenceObject, SchemaObject } from "openapi3-ts/oas31";
+import { SpecDocument } from "@/lib/spec_parsing";
 import { useContext } from "react";
 import { MarkdownWithUrl } from "../MarkdownWithUrl";
 import { ColoredType } from "./ColoredType";
@@ -11,7 +12,7 @@ import { ObjectRows } from "./Object";
 
 type SchemaProps = {
   schema?: SchemaObject | ReferenceObject;
-  spec: OpenAPIObject;
+  spec: SpecDocument;
 }
 
 
