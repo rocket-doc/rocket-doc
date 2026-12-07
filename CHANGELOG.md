@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+  ### Fixed
+
+## [1.2.0] - 2026-12-07
+
   ### Features
 
   - Added AsyncAPI 3 support: `asyncApiUrl` prop / `async-api-url` attribute, alone or alongside the OpenAPI document,
