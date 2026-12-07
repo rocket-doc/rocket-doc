@@ -1,8 +1,13 @@
-import { DirectionBadges } from "@/components/AsyncAPI/Direction";
-import { ServersList } from "@/components/AsyncAPI/Servers";
+import { DirectionBadges, DirectionIcon } from "@/components/AsyncAPI/Direction";
+import { ChannelParameters } from "@/components/AsyncAPI/ChannelParameters";
+import { AsyncServers } from "@/components/AsyncAPI/Servers";
+import { BrokenRefText } from "@/components/BrokenRefText";
 import { CodeViewer } from "@/components/Code/Viewer";
-import { Error } from "@/components/Error/Error";
+import DeprecatedTooltip from "@/components/DeprecatedTooltip";
+import { Error, SectionBoundary } from "@/components/Error/Error";
+import { ExternalDocsLink } from "@/components/ExternalDocsLink";
 import { MarkdownWithUrl } from "@/components/MarkdownWithUrl";
+import { PageHeader } from "@/components/PageHeader";
 import { Schema } from "@/components/Schema/Schema";
 import {
   AsyncMessageEntry,
@@ -14,14 +19,13 @@ import {
   MessageSchema,
   ReplyMessages,
 } from "@/lib/asyncapi";
-import { AsyncAPICorrelationIdObject, AsyncAPIObject } from "@/lib/asyncapi_types";
+import { AsyncAPICorrelationIdObject, AsyncAPIObject, AsyncAPITagObject } from "@/lib/asyncapi_types";
 import { SpecContext } from "@/lib/context";
 import { GenerateExampleStringForSchema } from "@/lib/example";
 import { useMessageFromRouter } from "@/lib/hooks/router";
 import { Language } from "@/lib/language";
 import { MediaTypeToLanguage } from "@/lib/media_type";
-import { GetRef } from "@/lib/ref";
-import { IconExternalLink } from "@tabler/icons-react";
+import { ResolveRef } from "@/lib/ref";
 import { Alert, Tag, Typography } from "antd";
 import { stringify as stringifyYAML } from 'yaml';
 import { useContext, useMemo } from "react";
@@ -51,7 +55,7 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
   const payload = useMemo(() => MessageSchema(message.payload, spec), [message, spec]);
   const headers = useMemo(() => MessageSchema(message.headers, spec), [message, spec]);
   const correlationId = useMemo(
-    () => message.correlationId && GetRef<AsyncAPICorrelationIdObject>(message.correlationId, spec)[0],
+    () => message.correlationId && ResolveRef<AsyncAPICorrelationIdObject>(message.correlationId, spec),
     [message, spec]
   );
   const replies = useMemo(
@@ -61,39 +65,39 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
     }),
     [entry, spec]
   );
-  const externalDocs = message.externalDocs && GetRef(message.externalDocs, spec)[0];
-  const tags = (message.tags ?? []).map((tag) => GetRef(tag, spec)[0]);
+  const tags = (message.tags ?? []).map((tag) => ResolveRef<AsyncAPITagObject>(tag, spec));
+  const hasParameters = Object.keys(channel?.channel.parameters ?? {}).length > 0;
 
   return (
     <div className="m-2 max-w-5xl flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <DirectionBadges actions={entry.actions} className="!text-sm" />
-          <h1 className="text-2xl font-semibold break-all font-mono m-0">{entry.name}</h1>
+      <PageHeader
+        badge={<DirectionBadges actions={entry.actions} className="!text-sm" />}
+        title={entry.name}
+        monoTitle
+        flags={<>
           {message.title && message.title !== entry.name && <span className="text-lg opacity-80">{message.title}</span>}
-          {message.deprecated && <Tag color="red">Deprecated</Tag>}
-        </div>
-        {message.summary && <MarkdownWithUrl className="text-lg opacity-80">{message.summary}</MarkdownWithUrl>}
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {message.deprecated && <Tag color="red" className="flex items-center gap-1">Deprecated<DeprecatedTooltip /></Tag>}
+        </>}
+        summary={message.summary}
+        meta={<>
           <span>
-            Channel <Link to={ChannelRoute(entry.channelId)}>{channel?.title ?? entry.channelId}</Link>
+            Channel <Link to={ChannelRoute(entry.channelId)} className="rd-link">{channel?.title ?? entry.channelId}</Link>
             {channel?.address && <Typography.Text code className="ml-1">{channel.address}</Typography.Text>}
           </span>
           <Typography.Text code copyable={{ text: entry.key }} className="text-xs">{entry.key}</Typography.Text>
           {contentType && <Tag className="m-0">{contentType}</Tag>}
-          {tags.map((tag) => <Tag key={tag.name} className="m-0">{tag.name}</Tag>)}
-          {externalDocs?.url && (
-            <a href={externalDocs.url} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1">
-              {externalDocs.description ?? "External documentation"}<IconExternalLink size={14} />
-            </a>
-          )}
-        </div>
-      </div>
+          {tags.map(({ value, error }, i) => error
+            ? <BrokenRefText key={i} error={error} />
+            : <Tag key={value.name} className="m-0">{value.name}</Tag>)}
+          <ExternalDocsLink docs={message.externalDocs} spec={spec} className="text-xs" />
+        </>}
+      />
 
       {entry.actions.length > 0 && <Alert
         type="info"
         showIcon
-        message={entry.actions.map((action) => `${Directions[action].arrow} ${Directions[action].description}.`).join(" ")}
+        icon={<DirectionIcon action={entry.actions[0]} size={20} />}
+        message={entry.actions.map((action) => `${Directions[action].description}.`).join(" ")}
         description={entry.operations.length > 0 && <span className="text-xs">
           Operations: {entry.operations.map(({ id }) => <Typography.Text key={id} code className="text-xs">{id}</Typography.Text>)}
         </span>}
@@ -101,10 +105,19 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
 
       {message.description && <MarkdownWithUrl>{message.description}</MarkdownWithUrl>}
 
+      {hasParameters && channel && <div>
+        <h2 className="text-xl">Channel parameters</h2>
+        <SectionBoundary><ChannelParameters spec={spec} channel={channel.channel} /></SectionBoundary>
+      </div>}
+
       {correlationId && <div>
         <h2 className="text-xl">Correlation ID</h2>
-        <Typography.Text code copyable>{correlationId.location}</Typography.Text>
-        {correlationId.description && <MarkdownWithUrl className="text-sm opacity-80">{correlationId.description}</MarkdownWithUrl>}
+        {correlationId.error
+          ? <BrokenRefText error={correlationId.error} />
+          : <>
+            <Typography.Text code copyable>{correlationId.value.location}</Typography.Text>
+            {correlationId.value.description && <MarkdownWithUrl className="text-sm opacity-80">{correlationId.value.description}</MarkdownWithUrl>}
+          </>}
       </div>}
 
       {replies.length > 0 && <div>
@@ -112,9 +125,10 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
         <ul className="list-disc pl-5">
           {replies.map(({ id, messages }) => <li key={id}>
             <Typography.Text code className="text-xs">{id}</Typography.Text> expects{" "}
-            {messages.map((reply, i) => <span key={reply.id}>
+            {messages.map((reply, i) => <span key={reply.id} className="inline-flex items-center gap-1">
               {i > 0 && ", "}
-              <Link to={MessageRoute(reply.channelId, reply.key)} className="font-mono">{reply.name}</Link>
+              <DirectionBadges actions={reply.actions} short />
+              <Link to={MessageRoute(reply.channelId, reply.key)} className="font-mono rd-link">{reply.name}</Link>
             </span>)}
           </li>)}
         </ul>
@@ -122,22 +136,22 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
 
       {(headers.schema || headers.unsupportedFormat) && <div>
         <h2 className="text-xl">Headers</h2>
-        <MessageSchemaView spec={spec} value={headers} />
+        <SectionBoundary><MessageSchemaView spec={spec} value={headers} /></SectionBoundary>
       </div>}
 
       <div>
         <h2 className="text-xl">Payload</h2>
-        <MessageSchemaView spec={spec} value={payload} />
+        <SectionBoundary><MessageSchemaView spec={spec} value={payload} /></SectionBoundary>
       </div>
 
       {payload.schema && <div>
         <h2 className="text-xl">Example</h2>
-        <MessageExample entry={entry} spec={spec} contentType={contentType} />
+        <SectionBoundary><MessageExample entry={entry} spec={spec} contentType={contentType} /></SectionBoundary>
       </div>}
 
       <div>
         <h2 className="text-xl">Connection</h2>
-        <ServersList spec={spec} servers={servers} address={channel?.address} />
+        <SectionBoundary><AsyncServers spec={spec} servers={servers} address={channel?.address} /></SectionBoundary>
       </div>
     </div>
   )
@@ -167,11 +181,8 @@ function MessageExample({ entry, spec, contentType }: MessageExampleProps) {
         ? stringifyYAML(declared.payload, { indent: 2 })
         : JSON.stringify(declared.payload, null, 2);
     }
-    try {
-      return GenerateExampleStringForSchema(MessageSchema(entry.message.payload, spec).schema, spec, language);
-    } catch {
-      return ""; // Broken references, the schema view reports them
-    }
+    // Broken references give `null` values, as for OpenAPI examples
+    return GenerateExampleStringForSchema(MessageSchema(entry.message.payload, spec).schema, spec, language);
   }, [entry, spec, language]);
 
   if (!example) return null;

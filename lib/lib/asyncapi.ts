@@ -10,7 +10,8 @@ import {
   AsyncAPIServerObject,
   MaybeRef,
 } from './asyncapi_types';
-import { GetRef, PointerTokens } from './ref';
+import { IncludesInsensitive, SanitizeFilter } from './filter';
+import { BrokenRefError, PointerTokens, ResolveRef, TryGetRef } from './ref';
 
 export type AsyncOperationEntry = {
   id: string;
@@ -41,15 +42,21 @@ export type AsyncChannelEntry = {
   operations: AsyncOperationEntry[];
 };
 
-export type AsyncServerEntry = {
-  name: string;
-  server: AsyncAPIServerObject;
-};
+// Servers and security schemes listed on pages keep their broken references, rendered in place
+export type AsyncServerEntry = { name: string } & (
+  | { server: AsyncAPIServerObject; error?: undefined }
+  | { server?: undefined; error: BrokenRefError }
+);
 
 export type AsyncSecurityEntry = {
   name: string;
   scheme: AsyncAPISecuritySchemeObject;
 };
+
+export type AsyncSecurityRequirement = { name: string } & (
+  | { scheme: AsyncAPISecuritySchemeObject; error?: undefined }
+  | { scheme?: undefined; error: BrokenRefError }
+);
 
 export function ChannelRoute(channelId: string): string {
   return `/channels/${encodeURIComponent(channelId)}`;
@@ -57,15 +64,6 @@ export function ChannelRoute(channelId: string): string {
 
 export function MessageRoute(channelId: string, key: string): string {
   return `${ChannelRoute(channelId)}/messages/${encodeURIComponent(key)}`;
-}
-
-function tryGetRef<T>(value: MaybeRef<T> | undefined, spec: AsyncAPIObject): T | undefined {
-  if (value === undefined) return undefined;
-  try {
-    return GetRef<T>(value, spec)[0];
-  } catch {
-    return undefined; // Unresolvable references are ignored
-  }
 }
 
 const directionOrder: AsyncAPIAction[] = ['receive', 'send'];
@@ -83,50 +81,46 @@ type ResolvedOperation = AsyncOperationEntry & {
 
 function resolveOperations(spec: AsyncAPIObject): ResolvedOperation[] {
   return Object.entries(spec.operations ?? {}).flatMap(([id, operationOrRef]) => {
-    const operation = tryGetRef(operationOrRef, spec);
+    const operation = TryGetRef(operationOrRef, spec);
     if (!operation) return [];
     return [{
       id,
       operation,
-      channel: tryGetRef<AsyncAPIChannelObject>(operation.channel, spec),
+      channel: TryGetRef<AsyncAPIChannelObject>(operation.channel, spec),
       messages: operation.messages
-        ?.map((message) => tryGetRef<AsyncAPIMessageObject>(message, spec))
+        ?.map((message) => TryGetRef<AsyncAPIMessageObject>(message, spec))
         .filter((message): message is AsyncAPIMessageObject => message !== undefined),
     }];
   });
 }
 
-function includesInsensitive(value: string | null | undefined, filter: string): boolean {
-  return value?.toLowerCase().includes(filter) ?? false;
-}
-
 function channelMatches(channel: AsyncChannelEntry, filter: string): boolean {
-  return includesInsensitive(channel.id, filter)
-    || includesInsensitive(channel.address, filter)
-    || includesInsensitive(channel.channel.title, filter)
-    || includesInsensitive(channel.channel.summary, filter)
-    || includesInsensitive(channel.channel.description, filter);
+  return IncludesInsensitive(channel.id, filter)
+    || IncludesInsensitive(channel.address, filter)
+    || IncludesInsensitive(channel.channel.title, filter)
+    || IncludesInsensitive(channel.channel.summary, filter)
+    || IncludesInsensitive(channel.channel.description, filter);
 }
 
 function messageMatches(message: AsyncMessageEntry, filter: string): boolean {
-  return includesInsensitive(message.key, filter)
-    || includesInsensitive(message.name, filter)
-    || includesInsensitive(message.message.title, filter)
-    || includesInsensitive(message.message.summary, filter)
-    || includesInsensitive(message.message.description, filter)
-    || message.operations.some(({ id }) => includesInsensitive(id, filter));
+  return IncludesInsensitive(message.key, filter)
+    || IncludesInsensitive(message.name, filter)
+    || IncludesInsensitive(message.message.title, filter)
+    || IncludesInsensitive(message.message.summary, filter)
+    || IncludesInsensitive(message.message.description, filter)
+    || message.operations.some(({ id }) => IncludesInsensitive(id, filter));
 }
 
 function buildChannels(spec: AsyncAPIObject): AsyncChannelEntry[] {
   const operations = resolveOperations(spec);
 
   return Object.entries(spec.channels ?? {}).flatMap(([id, channelOrRef]) => {
-    const channel = tryGetRef(channelOrRef, spec);
+    const channel = TryGetRef(channelOrRef, spec);
     if (!channel) return [];
 
     const channelOperations = operations.filter((operation) => operation.channel === channel);
     const messages = Object.entries(channel.messages ?? {}).flatMap(([key, messageOrRef]) => {
-      const message = tryGetRef(messageOrRef, spec);
+      const message = TryGetRef(messageOrRef, spec);
       if (!message) return [];
 
       const messageOperations = channelOperations.filter(
@@ -169,7 +163,7 @@ export function ExtractChannels(spec: AsyncAPIObject | null, filter = ''): Async
     channelsCache.set(spec, channels);
   }
 
-  const sanitized = filter.toLowerCase().trim();
+  const sanitized = SanitizeFilter(filter);
   if (sanitized === '') return channels;
 
   return channels.flatMap((channel) => {
@@ -186,7 +180,7 @@ export type AsyncSearchResults = {
 
 // SearchAsyncAPI returns the channels and the messages matching the query, for the search modal
 export function SearchAsyncAPI(spec: AsyncAPIObject | null, query: string): AsyncSearchResults {
-  const sanitized = query.toLowerCase().trim();
+  const sanitized = SanitizeFilter(query);
   if (!spec || sanitized === '') return { channels: [], messages: [] };
 
   const channels = ExtractChannels(spec);
@@ -225,15 +219,15 @@ function referenceName(value: unknown, fallback: string): string {
 
 // ChannelServers returns the servers a channel is available on: the ones it lists, or every server
 export function ChannelServers(spec: AsyncAPIObject, channel?: AsyncAPIChannelObject): AsyncServerEntry[] {
-  const resolve = (name: string, serverOrRef: MaybeRef<AsyncAPIServerObject>): AsyncServerEntry[] => {
-    const server = tryGetRef(serverOrRef, spec);
-    return server ? [{ name, server }] : [];
+  const resolve = (name: string, serverOrRef: MaybeRef<AsyncAPIServerObject>): AsyncServerEntry => {
+    const { value, error } = ResolveRef(serverOrRef, spec);
+    return error ? { name, error } : { name, server: value! };
   };
 
   if (channel?.servers?.length) {
-    return channel.servers.flatMap((ref, i) => resolve(referenceName(ref, `server ${i + 1}`), ref));
+    return channel.servers.map((ref, i) => resolve(referenceName(ref, `server ${i + 1}`), ref));
   }
-  return Object.entries(spec.servers ?? {}).flatMap(([name, server]) => resolve(name, server));
+  return Object.entries(spec.servers ?? {}).map(([name, server]) => resolve(name, server));
 }
 
 // ServerUrl builds the URL a client connects to, optionally with a channel address
@@ -247,10 +241,11 @@ export function ServerUrl(server: AsyncAPIServerObject, address?: string | null)
 export function ResolveSecurity(
   spec: AsyncAPIObject,
   security: MaybeRef<AsyncAPISecuritySchemeObject>[] | undefined
-): AsyncSecurityEntry[] {
-  return (security ?? []).flatMap((schemeOrRef, i) => {
-    const scheme = tryGetRef(schemeOrRef, spec);
-    return scheme ? [{ name: referenceName(schemeOrRef, `scheme ${i + 1}`), scheme }] : [];
+): AsyncSecurityRequirement[] {
+  return (security ?? []).map((schemeOrRef, i) => {
+    const name = referenceName(schemeOrRef, `scheme ${i + 1}`);
+    const { value, error } = ResolveRef(schemeOrRef, spec);
+    return error ? { name, error } : { name, scheme: value! };
   });
 }
 
@@ -258,7 +253,7 @@ export function ResolveSecurity(
 export function ResolveAsyncSecuritySchemes(spec: AsyncAPIObject | null): AsyncSecurityEntry[] {
   if (!spec) return [];
   return Object.entries(spec.components?.securitySchemes ?? {}).flatMap(([name, schemeOrRef]) => {
-    const scheme = tryGetRef(schemeOrRef, spec);
+    const scheme = TryGetRef(schemeOrRef, spec);
     return scheme ? [{ name, scheme }] : [];
   });
 }
@@ -296,7 +291,8 @@ export function AsyncSecuritySchemeDescription(scheme: AsyncAPISecuritySchemeObj
 }
 
 export type DirectionInfo = {
-  arrow: string;
+  // Short meaning, used by the sidebar legend
+  legend: string;
   label: string;
   description: string;
 };
@@ -305,21 +301,21 @@ export type DirectionInfo = {
 // `receive` means clients send the message to the API, `send` means the API sends it to clients.
 export const Directions: Record<AsyncAPIAction, DirectionInfo> = {
   receive: {
-    arrow: '↑',
+    legend: 'Sent by client',
     label: 'Client → API',
-    description: 'Sent by clients, received by the API (AsyncAPI `receive` operation, from the API point of view)',
+    description: 'Sent by clients, received by the API (AsyncAPI "receive" operation, from the API point of view)',
   },
   send: {
-    arrow: '↓',
+    legend: 'Sent by API',
     label: 'API → Client',
-    description: 'Sent by the API, received by clients (AsyncAPI `send` operation, from the API point of view)',
+    description: 'Sent by the API, received by clients (AsyncAPI "send" operation, from the API point of view)',
   },
 };
 
 // AsyncSectionTitle names the AsyncAPI section after the protocol of its servers when they all share it
 export function AsyncSectionTitle(spec: AsyncAPIObject): string {
   const protocols = new Set(
-    ChannelServers(spec).map(({ server }) => server.protocol?.toLowerCase().replace(/^wss$/, 'ws'))
+    ChannelServers(spec).flatMap(({ server }) => server ? [server.protocol?.toLowerCase().replace(/^wss$/, 'ws')] : [])
   );
   if (protocols.size === 1 && protocols.has('ws')) return 'WebSocket';
   return 'Channels';
@@ -351,7 +347,7 @@ export function MessageSchema(
 ): MessageSchema {
   if (value === undefined) return {};
 
-  const resolved = tryGetRef(value, spec);
+  const resolved = TryGetRef(value, spec);
   if (!isMultiFormatSchema(resolved)) return { schema: value as SchemaObject | ReferenceObject };
 
   if (!jsonSchemaFormats.some((format) => format.test(resolved.schemaFormat))) {
@@ -364,14 +360,14 @@ export function MessageSchema(
 // The reply channel defaults to the operation one, every message of that channel is expected
 // when the reply does not list any.
 export function ReplyMessages(spec: AsyncAPIObject, operation: AsyncAPIOperationObject): AsyncMessageEntry[] {
-  const reply = tryGetRef(operation.reply, spec);
+  const reply = TryGetRef(operation.reply, spec);
   if (!reply) return [];
 
-  const channel = tryGetRef<AsyncAPIChannelObject>(reply.channel ?? operation.channel, spec);
+  const channel = TryGetRef<AsyncAPIChannelObject>(reply.channel ?? operation.channel, spec);
   const entry = ExtractChannels(spec).find((candidate) => candidate.channel === channel);
   if (!entry) return [];
   if (!reply.messages?.length) return entry.messages;
 
-  const messages = reply.messages.map((message) => tryGetRef<AsyncAPIMessageObject>(message, spec));
+  const messages = reply.messages.map((message) => TryGetRef<AsyncAPIMessageObject>(message, spec));
   return entry.messages.filter(({ message }) => messages.includes(message));
 }

@@ -2,34 +2,44 @@ import { OpenAPIObject, ReferenceObject, SchemaObject } from 'openapi3-ts/oas31'
 import { AsyncMessageEntry, ExtractChannels } from './asyncapi';
 import { AsyncAPIObject } from './asyncapi_types';
 import { ExtractOperations, ExtractWebhooks, FlattenOperations, Operation } from './operations';
-import { GetRef, PointerTokens } from './ref';
+import { IncludesInsensitive, SanitizeFilter } from './filter';
+import { PointerTokens, TryGetRef } from './ref';
 import { SpecDocument } from './spec_parsing';
 
 export type SchemaSource = 'openapi' | 'asyncapi';
 
-// A schema listed in the "Schemas" section, OpenAPI and AsyncAPI schemas are merged by name:
-//  - a name declared by a single document is kept as is,
-//  - a name declared by both documents with the same content (including every schema it references,
-//    compared recursively) is listed once, it is then rendered from the OpenAPI document,
-//  - a name declared by both documents with different contents is listed twice: the OpenAPI schema keeps
-//    its name (and URL), the AsyncAPI one is suffixed with ` (AsyncAPI)` (then ` (AsyncAPI 2)`, ... if taken).
+// A schema listed in the "Schemas" section. Each document keeps its own schema routes, so that links stay stable
+// whatever the other document declares: `/schemas/:name` for OpenAPI, `/asyncapi/schemas/:name` for AsyncAPI.
+// A name declared by both documents with the same content (including every schema it references, compared
+// recursively) is listed once, with both sources; it is then rendered from the OpenAPI document.
 export type SchemaEntry = {
-  // Unique name, used in routes
+  // Name of the schema in its document `components.schemas`
   name: string;
-  // Name of the schema in its document(s) `components.schemas`
-  originalName: string;
+  // Document the entry belongs to, it gives its route
+  source: SchemaSource;
+  // Documents declaring this schema: `source`, plus `asyncapi` for a schema shared by both documents
   sources: SchemaSource[];
   schema: SchemaObject | ReferenceObject;
   // Document the schema references are resolved against
   document: SpecDocument;
 };
 
-export const asyncAPISchemaSuffix = 'AsyncAPI';
+const sourceOrder: SchemaSource[] = ['openapi', 'asyncapi'];
 
 const schemaPointerPrefix = '#/components/schemas/';
 
-export function SchemaRoute(name: string): string {
-  return `/schemas/${encodeURIComponent(name)}`;
+const schemaRoutePrefixes: Record<SchemaSource, string> = {
+  openapi: '/schemas',
+  asyncapi: '/asyncapi/schemas',
+};
+
+export function SchemaRoute({ name, source }: Pick<SchemaEntry, 'name' | 'source'>): string {
+  return `${schemaRoutePrefixes[source]}/${encodeURIComponent(name)}`;
+}
+
+// FindSchema returns the schema of a document by name, a shared schema is found from both documents routes
+export function FindSchema(entries: SchemaEntry[], source: SchemaSource, name: string): SchemaEntry | null {
+  return entries.find((entry) => entry.name === name && entry.sources.includes(source)) ?? null;
 }
 
 // Stable JSON serialization: object keys are sorted so that key order does not matter
@@ -105,11 +115,11 @@ export function SharedSchemaNames(openapi: OpenAPIObject, asyncapi: AsyncAPIObje
 }
 
 // MergeSchemas lists the schemas of both documents, see `SchemaEntry` for the merge rules.
-// Entries are sorted by name.
+// Entries are sorted by name, OpenAPI first.
 export function MergeSchemas(openapi: OpenAPIObject | null, asyncapi: AsyncAPIObject | null): SchemaEntry[] {
   const entries: SchemaEntry[] = Object.entries(componentSchemas(openapi)).map(([name, schema]) => ({
     name,
-    originalName: name,
+    source: 'openapi',
     sources: ['openapi'],
     schema,
     document: openapi!,
@@ -117,31 +127,21 @@ export function MergeSchemas(openapi: OpenAPIObject | null, asyncapi: AsyncAPIOb
 
   if (asyncapi) {
     const shared = openapi ? SharedSchemaNames(openapi, asyncapi) : new Set<string>();
-    const taken = new Set(entries.map(({ name }) => name));
     const byName = new Map(entries.map((entry) => [entry.name, entry]));
 
     for (const [name, schema] of Object.entries(componentSchemas(asyncapi))) {
-      if (shared.has(name)) {
-        byName.get(name)!.sources.push('asyncapi');
-        continue;
-      }
-
-      let uniqueName = name;
-      for (let i = 1; taken.has(uniqueName); i++) {
-        uniqueName = `${name} (${asyncAPISchemaSuffix}${i > 1 ? ` ${i}` : ''})`;
-      }
-      taken.add(uniqueName);
-      entries.push({ name: uniqueName, originalName: name, sources: ['asyncapi'], schema, document: asyncapi });
+      if (shared.has(name)) byName.get(name)!.sources.push('asyncapi');
+      else entries.push({ name, source: 'asyncapi', sources: ['asyncapi'], schema, document: asyncapi });
     }
   }
 
-  return entries.sort((a, b) => a.name.localeCompare(b.name));
+  return entries.sort((a, b) => a.name.localeCompare(b.name) || sourceOrder.indexOf(a.source) - sourceOrder.indexOf(b.source));
 }
 
 export function FilterSchemas(entries: SchemaEntry[], filter: string): SchemaEntry[] {
-  const sanitized = filter.toLowerCase().trim();
+  const sanitized = SanitizeFilter(filter);
   if (sanitized === '') return entries;
-  return entries.filter(({ name }) => name.toLowerCase().includes(sanitized));
+  return entries.filter(({ name }) => IncludesInsensitive(name, sanitized));
 }
 
 // Schemas reachable from a value: directly referenced ones, then the ones they reference.
@@ -166,11 +166,7 @@ function reachableSchemas(
     }
     if (followed.has(ref)) return;
     followed.add(ref);
-    try {
-      walkRefs(GetRef({ $ref: ref }, document)[0], onRef);
-    } catch {
-      // Unresolvable references are ignored
-    }
+    walkRefs(TryGetRef({ $ref: ref }, document), onRef); // Indexes skip broken references
   };
 
   walkRefs(value, onRef);
@@ -247,10 +243,10 @@ export function SchemaUsages(
 ): SchemaUsages {
   return {
     operations: openapi && entry.sources.includes('openapi')
-      ? openapiUsageIndex(openapi).get(entry.originalName) ?? []
+      ? openapiUsageIndex(openapi).get(entry.name) ?? []
       : [],
     messages: asyncapi && entry.sources.includes('asyncapi')
-      ? asyncapiUsageIndex(asyncapi).get(entry.originalName) ?? []
+      ? asyncapiUsageIndex(asyncapi).get(entry.name) ?? []
       : [],
   };
 }

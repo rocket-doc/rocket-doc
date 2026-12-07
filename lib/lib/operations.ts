@@ -7,7 +7,8 @@ import {
   ReferenceObject,
   ServerObject,
 } from 'openapi3-ts/oas31';
-import { GetRef } from './ref';
+import { IncludesInsensitive, SanitizeFilter } from './filter';
+import { TryGetRef } from './ref';
 
 export const HttpMethods = [
   'get',
@@ -47,20 +48,16 @@ export function OperationRoute(operation: Pick<Operation, 'kind' | 'method' | 'p
   return `/${prefix}/${operation.method}/${encodeURIComponent(operation.path)}`;
 }
 
-function includesInsensitive(value: string | undefined, filter: string): boolean {
-  return value?.toLowerCase().includes(filter) ?? false;
-}
-
 function filterOperation(operation: Operation, filter: string): boolean {
   if (filter === '') return true;
-  const sanitized = filter.toLowerCase().trim();
+  const sanitized = SanitizeFilter(filter);
   return (
-    includesInsensitive(operation.path, sanitized) ||
-    includesInsensitive(operation.method, sanitized) ||
-    includesInsensitive(operation.operationId, sanitized) ||
-    includesInsensitive(operation.summary, sanitized) ||
-    includesInsensitive(operation.description, sanitized) ||
-    (operation.tags?.some((tag) => includesInsensitive(tag, sanitized)) ?? false)
+    IncludesInsensitive(operation.path, sanitized) ||
+    IncludesInsensitive(operation.method, sanitized) ||
+    IncludesInsensitive(operation.operationId, sanitized) ||
+    IncludesInsensitive(operation.summary, sanitized) ||
+    IncludesInsensitive(operation.description, sanitized) ||
+    (operation.tags?.some((tag) => IncludesInsensitive(tag, sanitized)) ?? false)
   );
 }
 
@@ -75,12 +72,8 @@ function mergeParameters(
   if (!operationParameters?.length) return pathItemParameters;
 
   const identifier = (parameter: ParameterObject | ReferenceObject): string => {
-    try {
-      const resolved = GetRef<ParameterObject>(parameter, spec)[0];
-      return `${resolved.name}__${resolved.in}`;
-    } catch {
-      return JSON.stringify(parameter);
-    }
+    const resolved = TryGetRef<ParameterObject>(parameter, spec);
+    return resolved ? `${resolved.name}__${resolved.in}` : JSON.stringify(parameter);
   };
 
   const overridden = new Set(operationParameters.map(identifier));
@@ -125,7 +118,8 @@ export function FindOperation(
   const pathItemOrRef = source?.[path];
   if (!pathItemOrRef) return null;
 
-  const pathItem = GetRef<PathItemObject>(pathItemOrRef, spec)[0];
+  const pathItem = TryGetRef<PathItemObject>(pathItemOrRef, spec);
+  if (!pathItem) return null;
   return OperationFromPathItem(kind, path, method as HttpMethod, pathItem, spec);
 }
 
@@ -151,12 +145,8 @@ function extract(
   const operationsByTag = new Map<string, Operation[]>();
 
   Object.entries(source ?? {}).forEach(([path, pathItemOrRef]) => {
-    let pathItem: PathItemObject;
-    try {
-      pathItem = GetRef<PathItemObject>(pathItemOrRef, spec)[0];
-    } catch {
-      return; // Ignore path items with unresolvable references
-    }
+    const pathItem = TryGetRef<PathItemObject>(pathItemOrRef, spec);
+    if (!pathItem) return; // Indexes skip broken references
 
     HttpMethods.forEach((method) => {
       const operation = OperationFromPathItem(kind, path, method, pathItem, spec);

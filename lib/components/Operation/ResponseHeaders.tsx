@@ -1,6 +1,7 @@
 import { MarkdownWithUrl } from "@/components/MarkdownWithUrl";
 import { Schema } from "@/components/Schema/Schema";
-import { GetRef } from "@/lib/ref";
+import { BrokenRefText } from "@/components/BrokenRefText";
+import { BrokenRefError, ResolveRef } from "@/lib/ref";
 import { Table, Typography } from "antd";
 import { HeaderObject, OpenAPIObject, ReferenceObject } from "openapi3-ts/oas31";
 
@@ -9,15 +10,15 @@ type ResponseHeadersProps = {
   spec: OpenAPIObject;
 }
 
-type ParsedHeader = HeaderObject & { key: string; name: string };
+type ParsedHeader = HeaderObject & { key: string; name: string; error?: BrokenRefError };
 
 // Renders the headers of a response, they are documented like parameters but keyed by name
 export function ResponseHeaders({ headers, spec }: ResponseHeadersProps) {
-  const parsedHeaders: ParsedHeader[] = Object.entries(headers ?? {}).map(([name, header]) => ({
-    key: name,
-    name,
-    ...GetRef<HeaderObject>(header, spec)[0],
-  }));
+  const parsedHeaders: ParsedHeader[] = Object.entries(headers ?? {}).map(([name, header]) => {
+    // Broken references are listed in place, as for parameters
+    const { value, error } = ResolveRef<HeaderObject>(header, spec);
+    return { key: name, name, ...value, error };
+  });
 
   if (parsedHeaders.length === 0) return null;
 
@@ -35,6 +36,7 @@ export function ResponseHeaders({ headers, spec }: ResponseHeadersProps) {
           render: (_, header) => (<>
             <Typography.Text code>{header.name}</Typography.Text>
             {header.required && <span className="text-red-500 ml-1">*</span>}
+            {header.error && <div><BrokenRefText error={header.error} /></div>}
             {header.description && <div className="pl-2"><small><MarkdownWithUrl>{header.description}</MarkdownWithUrl></small></div>}
           </>),
           className: "!p-1",

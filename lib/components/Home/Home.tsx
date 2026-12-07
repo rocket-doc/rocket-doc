@@ -3,12 +3,13 @@ import { securityRoute } from "@/components/Security/Security";
 import { CountMessages, ExtractChannels } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import { ExtractOperations, ExtractWebhooks, FlattenOperations } from "@/lib/operations";
-import { IconExternalLink, IconKey } from "@tabler/icons-react";
-import { Card, Divider, Statistic, Tag, Typography } from "antd";
-import { InfoObject, OpenAPIObject } from "openapi3-ts/oas31";
+import { InfoFields, InfoHeader } from "@/components/Home/InfoHeader";
+import { ServerList } from "@/components/Servers/ServerList";
+import { IconKey } from "@tabler/icons-react";
+import { Card, Divider, Statistic } from "antd";
+import { OpenAPIObject } from "openapi3-ts/oas31";
 import { ReactNode, useContext, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { MarkdownWithUrl } from "../MarkdownWithUrl";
 
 export function Home() {
   const { spec, asyncSpec, schemas } = useContext(SpecContext);
@@ -70,54 +71,22 @@ export function Home() {
 }
 
 function OpenAPIHome({ spec, statCards }: { spec: OpenAPIObject; statCards: ReactNode }) {
-  const { info, externalDocs, servers } = spec;
-  // `info.summary` was added by OpenAPI 3.1 and is missing from the typings
-  const summary = (info as InfoObject & { summary?: string } | undefined)?.summary;
+  const servers = (spec.servers ?? []).map((server) => ({ key: server.url, url: server.url, description: server.description }));
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h1 className="text-3xl font-bold m-0">{info?.title ?? "Home"}</h1>
-        {info?.version && <Tag color="blue">v{info.version}</Tag>}
-        {spec.openapi && <Tag>OpenAPI {spec.openapi}</Tag>}
-      </div>
-      <div className="flex flex-wrap gap-4 text-sm">
-        {info?.license?.name && (
-          <span>
-            License:{" "}
-            {info.license.url
-              ? <a href={info.license.url} target="_blank" rel="noreferrer">{info.license.name}</a>
-              : info.license.name}
-          </span>
-        )}
-        {info?.contact?.email && <span>Contact: <a href={`mailto:${info.contact.email}`}>{info.contact.name ?? info.contact.email}</a></span>}
-        {info?.contact?.url && <a href={info.contact.url} target="_blank" rel="noreferrer">{info.contact.name ?? info.contact.url}</a>}
-        {info?.termsOfService && <a href={info.termsOfService} target="_blank" rel="noreferrer">Terms of service</a>}
-        {externalDocs?.url && (
-          <a href={externalDocs.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1">
-            {externalDocs.description ?? "External documentation"}<IconExternalLink size={14} />
-          </a>
-        )}
-      </div>
-
+    <InfoHeader
+      // `info.summary` was added by OpenAPI 3.1 and is missing from the typings
+      info={spec.info as InfoFields}
+      specLabel={`OpenAPI ${spec.openapi}`}
+      externalDocs={spec.externalDocs}
+      spec={spec}
+      main
+      fallbackTitle="Home"
+    >
       {statCards}
-
-      {servers && servers.length > 0 && <div>
+      {servers.length > 0 && <div>
         <h2 className="text-lg font-semibold">Servers</h2>
-        <ul className="list-disc pl-5">
-          {servers.map((server) => (
-            <li key={server.url}>
-              <Typography.Text code copyable>{server.url}</Typography.Text>
-              {server.description && <span className="opacity-70 ml-1">{server.description}</span>}
-            </li>
-          ))}
-        </ul>
+        <ServerList servers={servers} />
       </div>}
-
-      {summary && <p className="text-base opacity-80">{summary}</p>}
-      {info?.description && <>
-        <Divider className="my-1" />
-        <MarkdownWithUrl>{info.description}</MarkdownWithUrl>
-      </>}
-    </div >
+    </InfoHeader>
   )
 }

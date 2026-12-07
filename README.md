@@ -30,11 +30,12 @@ The goal of this project is to provide a simple and easy-to-use tool, with minim
   - [Schemas](#schemas)
   - [Security schemes](#security-schemes)
   - [References](#references)
+  - [Broken references](#broken-references)
 - [AsyncAPI support map](#asyncapi-support-map)
   - [Document structure](#document-structure-1)
   - [Channels, operations \& messages](#channels-operations--messages)
   - [Message direction](#message-direction)
-  - [Schemas shared with OpenAPI](#schemas-shared-with-openapi)
+  - [Schemas of both documents](#schemas-of-both-documents)
 - [Contributing](#contributing)
   - [Installation](#installation)
   - [Running the Application](#running-the-application)
@@ -316,12 +317,32 @@ Credentials are stored per profile in `localStorage` and shared between the "Sec
 | Circular `$ref`                  | Full    | Detected, examples stop at the cycle                    |
 | Remote/URL `$ref`                | None    | Bundle the document beforehand                          |
 | `$ref` siblings (`summary`, ...) | None    | Overrides next to a `$ref` are ignored                  |
+| Broken `$ref`                    | Full    | Reported in place, see below                            |
+
+## Broken references
+
+A reference that cannot be resolved (unknown target, remote document or circular chain) is handled the same way in
+OpenAPI and AsyncAPI documents:
+
+- the sidebar, the search and the home page counts skip what it points to (a path item, a channel message...), and its
+  page is reported as not found,
+- schemas render it in place as `broken reference [#/...]`, the rest of the schema stays readable, and examples use
+  `null` for it,
+- tables of referenced items (parameters, headers, channel parameters, servers, security schemes) list it in place,
+- any other section using it (a response, a request body...) is replaced by an inline "Broken reference" error, the rest
+  of the page stays readable.
+
+An unexpected error shows the error page of the current page instead of a blank screen, navigating elsewhere recovers.
 
 # AsyncAPI support map
 
 An [AsyncAPI 3](https://www.asyncapi.com/docs/reference/specification/v3.0.0) document is loaded from `asyncApiUrl`
 (`async-api-url`), or through "Import file": the document kind is detected from its `asyncapi` / `openapi` field.
 AsyncAPI 2.x documents are rejected, their structure (publish/subscribe) differs. Rendering is read-only.
+
+When both URLs are given, a document that fails to load does not hide the other one: the error is shown above the
+documentation, with a "Retry" button. "Import file" replaces the whole documentation, select an OpenAPI and an
+AsyncAPI file together to view both side by side.
 
 ## Document structure
 
@@ -333,10 +354,10 @@ AsyncAPI 2.x documents are rejected, their structure (publish/subscribe) differs
 | `servers`                      | Full    | `protocol://host/pathname`, description, security schemes, on the home page |
 | `servers[].variables`          | None    | Displayed unresolved in the URL                                             |
 | `channels` / `operations`      | Full    | See below                                                                   |
-| `components.schemas`           | Full    | Listed in the "Schemas" sidebar section, see [Schemas shared with OpenAPI](#schemas-shared-with-openapi) |
+| `components.schemas`           | Full    | Listed in the "Schemas" sidebar section, see [Schemas of both documents](#schemas-of-both-documents) |
 | `components.securitySchemes`   | Full    | Every AsyncAPI scheme type is described, nothing is executed                |
 | `bindings` / `traits`          | None    | Ignored                                                                     |
-| `$ref`                         | Full    | Local references, as for OpenAPI                                            |
+| `$ref`                         | Full    | Local references, broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
 
 ## Channels, operations & messages
 
@@ -345,7 +366,7 @@ AsyncAPI 2.x documents are rejected, their structure (publish/subscribe) differs
 | `channel.address` / `title`         | Full    | Sidebar & `/channels/:id` page                                           |
 | `channel.description` / `summary`   | Full    | Description rendered as markdown                                         |
 | `channel.servers`                   | Full    | Defaults to every server, server URLs include the channel address         |
-| `channel.parameters`                | Full    | Enum, default and description                                            |
+| `channel.parameters`                | Full    | Enum, default, examples, location and description, also on message pages |
 | `channel.messages`                  | Full    | Sidebar & `/channels/:id/messages/:key` page                             |
 | `operation.action` / `channel`      | Full    | Gives the direction of the messages, see [Message direction](#message-direction) |
 | `operation.messages`                | Full    | When omitted the operation applies to every message of its channel       |
@@ -364,22 +385,25 @@ AsyncAPI 3 actions describe what the documented application does: a `receive` op
 message, a `send` operation means the API sends it. As readers are usually clients of the API, the direction is shown
 from their side, with the AsyncAPI action in the tooltip:
 
-| Action    | Badge            | Meaning                                  |
-| --------- | ---------------- | ---------------------------------------- |
-| `receive` | `↑ Client → API` | Sent by clients, received by the API     |
-| `send`    | `↓ API → Client` | Sent by the API, received by clients     |
+| Action    | Icon     | Badge          | Meaning                              |
+| --------- | -------- | -------------- | ------------------------------------ |
+| `receive` | Upload   | `Client → API` | Sent by clients, received by the API |
+| `send`    | Download | `API → Client` | Sent by the API, received by clients |
 
 A message exchanged by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
+The sidebar only shows the icons, like it only shows the HTTP methods text, a legend under the section title recalls
+their meaning ("Sent by client" / "Sent by API").
 
-## Schemas shared with OpenAPI
+## Schemas of both documents
 
-When both documents are loaded, their `components.schemas` are listed together in the "Schemas" sidebar section:
+The `components.schemas` of both documents are listed in the "Schemas" sidebar section. Each document keeps its own
+routes, so that links never depend on the other document: `/schemas/:name` for OpenAPI, `/asyncapi/schemas/:name` for
+AsyncAPI.
 
-- a name declared by a single document is kept as is,
-- a name declared by both documents with the same content (key order ignored), including every schema it references
-  recursively, is listed once and rendered from the OpenAPI document,
-- a name declared by both documents with different contents is listed twice: the OpenAPI schema keeps its name (and its
-  `/schemas/:name` URL), the AsyncAPI one is suffixed with ` (AsyncAPI)` (` (AsyncAPI 2)`, ... if that name is taken).
+- A name declared by both documents with the same content (key order ignored), including every schema it references
+  recursively, is listed once and reachable from both routes.
+- A name declared by both documents with different contents is listed twice, each entry labelled with its sidebar
+  section (`REST`, `WebSocket`...).
 
 Each schema page lists the REST operations and AsyncAPI messages using it, directly or through other schemas.
 
@@ -405,7 +429,7 @@ yarn dev
 
 This will start the application and you can view it in your browser.
 The documents loaded by the dev app can be picked with the `spec` and `asyncapi` query parameters, eg. the bundled
-examples: `http://localhost:5173/?spec=/src/examples/fleet-rest.openapi.yaml&asyncapi=/src/examples/fleet-websocket.asyncapi.yaml`.
+examples: `http://localhost:5173/?spec=/src/examples/petstore.yaml&asyncapi=/src/examples/petstore-events.yaml`.
 
 ## Quality checks
 

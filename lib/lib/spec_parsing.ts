@@ -57,3 +57,9 @@ export function DetectSpec(document: unknown): ParsedSpec {
 export function ParseSpecDocument(content: string, hint?: string | null): ParsedSpec {
   return DetectSpec(parseRaw(content, hint));
 }
+
+// DocumentTitle is the title of the loaded documentation. When both documents are loaded the OpenAPI one is the
+// main document, the AsyncAPI title is then shown by its home page and sidebar sections.
+export function DocumentTitle(openapi: OpenAPIObject | null, asyncapi: AsyncAPIObject | null): string | undefined {
+  return openapi?.info?.title ?? asyncapi?.info?.title;
+}

@@ -12,8 +12,8 @@ export const SpecContext = createContext<{
   // AsyncAPI document (message driven APIs, eg. websockets)
   asyncSpec: AsyncAPIObject | null;
   setAsyncSpec: (spec: AsyncAPIObject | null) => void;
-  // Stores a parsed document in the slot matching its kind
-  loadSpec: (parsed: ParsedSpec) => void;
+  // Replaces every loaded document with the given ones (at most one of each kind), eg. on file import
+  replaceSpecs: (documents: ParsedSpec[]) => void;
   // Schemas of both documents, merged by name
   schemas: SchemaEntry[];
 }>({
@@ -21,7 +21,7 @@ export const SpecContext = createContext<{
   setSpec: () => { },
   asyncSpec: null,
   setAsyncSpec: () => { },
-  loadSpec: () => { },
+  replaceSpecs: () => { },
   schemas: [],
 });
 export const ConfigContext = createContext<Required<AppConfig>>(DefaultConfig);

@@ -1,10 +1,13 @@
 import { Schema } from "@/components/Schema/Schema";
 import { SpecContext } from "@/lib/context";
-import { GetRef } from "@/lib/ref";
+import { BrokenRefText } from "@/components/BrokenRefText";
+import { BrokenRefError, ResolveRef } from "@/lib/ref";
 import { Card, Table, Typography } from "antd";
 import { ParameterObject, ReferenceObject } from "openapi3-ts/oas31";
 import { useContext } from "react";
 import { MarkdownWithUrl } from "../MarkdownWithUrl";
+
+type ParameterRow = ParameterObject & { key: number; error?: BrokenRefError };
 
 type ParametersProps = {
   parameters?: (ParameterObject | ReferenceObject)[];
@@ -14,9 +17,13 @@ export function Parameters({ parameters }: ParametersProps) {
   const { spec } = useContext(SpecContext);
   if (!parameters || !spec) return null;
 
-  return (<Table<ParameterObject>
+  return (<Table<ParameterRow>
     pagination={false}
-    dataSource={parameters.map((p, i) => ({ key: i, ...GetRef(p, spec)[0] }))}
+    dataSource={parameters.map((p, i) => {
+      // Broken references are listed in place, as for AsyncAPI channel parameters
+      const { value, error } = ResolveRef<ParameterObject>(p, spec);
+      return { key: i, ...(value ?? {} as ParameterObject), error };
+    })}
     rootClassName="overflow-x-auto"
     size="small"
     columns={[
@@ -24,7 +31,7 @@ export function Parameters({ parameters }: ParametersProps) {
         key: 'name',
         title: 'Parameter',
         render: (_, param) => (<>
-          <Typography.Text code>{param.name}</Typography.Text>
+          {param.error ? <BrokenRefText error={param.error} /> : <Typography.Text code>{param.name}</Typography.Text>}
           {param.description && <div className="pl-2"><small><MarkdownWithUrl>{param.description}</MarkdownWithUrl></small></div>}
         </>),
         className: "!p-1",

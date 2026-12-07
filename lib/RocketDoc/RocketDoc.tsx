@@ -1,11 +1,11 @@
 import rocketLogo from "@/assets/rocket-doc.png";
 import { Channel } from "@/components/AsyncAPI/Channel";
 import { Message } from "@/components/AsyncAPI/Message";
-import { ErrorBoundary, Error as ErrorElement } from "@/components/Error/Error";
+import { Error as ErrorElement, RouteBoundary } from "@/components/Error/Error";
 import { Home } from "@/components/Home/Home";
 import Navbar from "@/components/Navbar/Navbar";
 import { Operation } from "@/components/Operation/Operation";
-import { SchemaRoute } from "@/components/Schema/Schema";
+import { SchemaPage } from "@/components/Schema/Schema";
 import SearchModal from "@/components/SearchModal/SearchModal";
 import { Security, securityRoute } from "@/components/Security/Security";
 import SecurityRequirement from "@/components/SecurityRequirement/SecurityRequirement";
@@ -17,7 +17,7 @@ import { useIsMobile } from "@/lib/hooks/media";
 import usePersistentState from "@/lib/hooks/persistant";
 import { specificationCredentialsDefaultSchemeName } from "@/lib/local_storage";
 import { MergeSchemas } from "@/lib/schemas";
-import { ParsedSpec } from "@/lib/spec_parsing";
+import { DocumentTitle, ParsedSpec } from "@/lib/spec_parsing";
 import { IconMenu2 } from "@tabler/icons-react";
 import { Alert, Button, ConfigProvider as AntdConfigProvider, Drawer, Spin, Splitter, theme } from "antd";
 import { OpenAPIObject, SecuritySchemeObject } from "openapi3-ts/oas31";
@@ -62,7 +62,14 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
   const specUrls = useMemo(() => [specUrl, asyncApiUrl], [specUrl, asyncApiUrl]);
   const hasSpec = !!spec || !!asyncSpec;
 
-  const { savedCreds, setSavedCreds, specError, reloadSpec, loadingSpec } = useSpecUrlWithSecurity(specUrls, loadSpec, specRequiredSecurity)
+  const { savedCreds, setSavedCreds, specError, clearSpecError, reloadSpec, loadingSpec } = useSpecUrlWithSecurity(specUrls, loadSpec, specRequiredSecurity)
+
+  // Imported files replace every loaded document, documents from different sources are never mixed
+  const replaceSpecs = (documents: ParsedSpec[]) => {
+    setSpec(documents.find((parsed) => parsed.kind === "openapi")?.spec as OpenAPIObject | undefined ?? null);
+    setAsyncSpec(documents.find((parsed) => parsed.kind === "asyncapi")?.spec as AsyncAPIObject | undefined ?? null);
+    clearSpecError();
+  };
 
   const appConfig = { ...DefaultConfig, ...config }
   const Router = appConfig.routerType === "browser" ? BrowserRouter : HashRouter
@@ -91,35 +98,32 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
           typeAsName
         />}
       />}
-      {hasSpec && <Routes>
+      {hasSpec && specError && <Alert
+        className="m-2"
+        type="warning"
+        showIcon
+        closable
+        message="Part of the documentation could not be loaded"
+        description={specError}
+        action={<Button size="small" onClick={reloadSpec} loading={loadingSpec}>Retry</Button>}
+      />}
+      {hasSpec && <RouteBoundary><Routes>
         <Route path="*" element={<ErrorElement title="Not Found" message="The page you are looking for does not exist, or not for this spec" />} />
-        <Route index element={<Home />} ErrorBoundary={ErrorBoundary} />
-        <Route
-          path="/operations/:method/:path"
-          element={<Operation kind="path" />}
-          ErrorBoundary={ErrorBoundary}
-        />
-        <Route
-          path="/webhooks/:method/:path"
-          element={<Operation kind="webhook" />}
-          ErrorBoundary={ErrorBoundary}
-        />
-        <Route path="/channels/:channelId" element={<Channel />} ErrorBoundary={ErrorBoundary} />
-        <Route path="/channels/:channelId/messages/:messageKey" element={<Message />} ErrorBoundary={ErrorBoundary} />
-        <Route path={securityRoute} element={<Security />} ErrorBoundary={ErrorBoundary} />
-        <Route
-          path="/schemas/:name"
-          Component={SchemaRoute}
-          ErrorBoundary={ErrorBoundary}
-          loader={({ params }) => ({ name: params.name })}
-        />
-      </Routes>}
+        <Route index element={<Home />} />
+        <Route path="/operations/:method/:path" element={<Operation kind="path" />} />
+        <Route path="/webhooks/:method/:path" element={<Operation kind="webhook" />} />
+        <Route path="/channels/:channelId" element={<Channel />} />
+        <Route path="/channels/:channelId/messages/:messageKey" element={<Message />} />
+        <Route path={securityRoute} element={<Security />} />
+        <Route path="/schemas/:name" element={<SchemaPage source="openapi" />} />
+        <Route path="/asyncapi/schemas/:name" element={<SchemaPage source="asyncapi" />} />
+      </Routes></RouteBoundary>}
     </>
   );
 
   return (
     <ModalContext.Provider value={{ isOpen: modalOpen, setIsOpen: setModalOpen }}>
-      <SpecContext.Provider value={{ spec, setSpec, asyncSpec, setAsyncSpec, loadSpec, schemas }}>
+      <SpecContext.Provider value={{ spec, setSpec, asyncSpec, setAsyncSpec, replaceSpecs, schemas }}>
         <UserConfigContext.Provider value={{ config: userConfig, setConfig: setUserConfig }}>
           <ConfigContext.Provider value={appConfig}>
             <ExtensionsContext.Provider value={extensions ?? {}}>
@@ -138,7 +142,7 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
                         onClick={() => setDrawerOpen(true)}
                         style={{ color: 'var(--rd-sidebar-fg)' }}
                       />
-                      <span className="truncate">{spec?.info?.title ?? asyncSpec?.info?.title ?? appConfig.defaultTitle}</span>
+                      <span className="truncate">{DocumentTitle(spec, asyncSpec) ?? appConfig.defaultTitle}</span>
                     </div>
                     <Drawer
                       open={drawerOpen}

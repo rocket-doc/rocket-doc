@@ -36,9 +36,14 @@ export function useSpecUrlWithSecurity(
     const headers = new Headers()
     Object.entries(authInfos.headers ?? {}).forEach(([key, value]) => headers.set(key, value))
 
-    const response = await fetch(url.toString(), { headers, method: "GET" })
-    if (!response.ok) throw new Error(`Unexpected status ${response.status} for ${specUrl}`)
-    return ParseSpecDocument(await response.text(), response.headers.get("content-type") ?? specUrl)
+    try {
+      const response = await fetch(url.toString(), { headers, method: "GET" })
+      if (!response.ok) throw new Error(`unexpected status ${response.status}`)
+      return ParseSpecDocument(await response.text(), response.headers.get("content-type") ?? specUrl)
+    } catch (e) {
+      // The failing document is named, as two documents may be loaded
+      throw new Error(`${specUrl}: ${e instanceof Error ? e.message : e}`)
+    }
   }, [authInfos])
 
   // Callback to fetch documentation documents, documents loaded successfully are kept even if another one fails
@@ -52,7 +57,7 @@ export function useSpecUrlWithSecurity(
       if (result.status === "fulfilled") onLoaded(result.value)
       else errors.push(result.reason instanceof Error ? result.reason.message : `${result.reason}`)
     })
-    setError(errors.length ? `Could not load spec: ${errors.join(", ")}` : "")
+    setError(errors.length ? `Could not load ${errors.join(", ")}` : "")
     setLoadingSpec(false)
   }, [urls, fetchSpec, onLoaded])
 
@@ -64,5 +69,7 @@ export function useSpecUrlWithSecurity(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run on mount, reloading is user triggered afterwards
   }, [])
 
-  return { loadingSpec, specError, savedCreds, setSavedCreds, authInfos, reloadSpec }
+  const clearSpecError = useCallback(() => setError(""), [])
+
+  return { loadingSpec, specError, clearSpecError, savedCreds, setSavedCreds, authInfos, reloadSpec }
 }

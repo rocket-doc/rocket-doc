@@ -13,9 +13,26 @@ export function EncodePointerToken(token: string): string {
   return token.replace(/~/g, "~0").replace(/\//g, "~1");
 }
 
+// BrokenRefError is thrown when a reference cannot be resolved: unknown target, external document
+// or circular chain. Every renderer handles it the same way for OpenAPI and AsyncAPI documents,
+// see the "Broken references" section of README.md.
+export class BrokenRefError extends Error {
+  readonly ref: string;
+
+  constructor(ref: string, reason: string) {
+    super(`${reason}: ${ref}`);
+    this.name = "BrokenRefError";
+    this.ref = ref;
+  }
+}
+
+export function IsBrokenRefError(error: unknown): error is BrokenRefError {
+  return error instanceof BrokenRefError;
+}
+
 // ResolvePointer returns the value targeted by a local JSON pointer (`#/a/b`) in the given document
 export function ResolvePointer(pointer: string, root: object): unknown {
-  if (!pointer.startsWith("#/")) throw new Error(`External references are not supported: ${pointer}`);
+  if (!pointer.startsWith("#/")) throw new BrokenRefError(pointer, "External references are not supported");
 
   return pointer
     .slice("#/".length)
@@ -23,10 +40,10 @@ export function ResolvePointer(pointer: string, root: object): unknown {
     .map(decodePointerToken)
     .reduce<unknown>((current, token) => {
       if (current === null || typeof current !== "object") {
-        throw new Error(`Reference not found: ${pointer}`);
+        throw new BrokenRefError(pointer, "Reference not found");
       }
       const next = (current as Record<string, unknown>)[token];
-      if (next === undefined) throw new Error(`Reference not found: ${pointer}`);
+      if (next === undefined) throw new BrokenRefError(pointer, "Reference not found");
       return next;
     }, root);
 }
@@ -50,10 +67,35 @@ export function GetRef<T>(ref: T | ReferenceObject, root: object): [T, string | 
   let usedRef: string | null = null;
 
   for (let depth = 0; IsRef(current); depth++) {
-    if (depth >= maxRefDepth) throw new Error(`Circular reference chain detected: ${current.$ref}`);
+    if (depth >= maxRefDepth) throw new BrokenRefError(current.$ref, "Circular reference chain detected");
     usedRef = current.$ref;
     current = ResolvePointer(current.$ref, root) as T | ReferenceObject;
   }
 
   return [current as T, usedRef];
+}
+
+// TryGetRef resolves a reference like GetRef, it returns undefined when the reference is broken.
+// It is meant for indexes (sidebar, search, counts...), which skip what cannot be resolved.
+export function TryGetRef<T>(ref: T | ReferenceObject | undefined, root: object): T | undefined {
+  if (ref === undefined) return undefined;
+  try {
+    return GetRef<T>(ref, root)[0];
+  } catch (error) {
+    if (IsBrokenRefError(error)) return undefined;
+    throw error;
+  }
+}
+
+export type ResolvedRef<T> = { value: T; error?: undefined } | { value?: undefined; error: BrokenRefError };
+
+// ResolveRef resolves a reference for display: pages render the broken ones in place (see BrokenRefText),
+// next to the items that could be resolved.
+export function ResolveRef<T>(ref: T | ReferenceObject, root: object): ResolvedRef<T> {
+  try {
+    return { value: GetRef<T>(ref, root)[0] };
+  } catch (error) {
+    if (IsBrokenRefError(error)) return { error };
+    throw error;
+  }
 }

@@ -3,7 +3,7 @@ import { SchemaURLParams } from "@/components/Schema/Schema";
 import { AsyncChannelEntry, AsyncMessageEntry, FindChannel, FindMessage } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import { FindOperation, Operation, OperationKind } from "@/lib/operations";
-import { SchemaEntry } from "@/lib/schemas";
+import { FindSchema, SchemaEntry, SchemaSource } from "@/lib/schemas";
 import { useContext, useMemo } from "react";
 import { useParams } from "react-router-dom";
 
@@ -18,15 +18,14 @@ export function useOperationFromRouter(kind: OperationKind = "path"): Operation 
 }
 
 // useSchemaFromRouter returns the schema entry (OpenAPI and AsyncAPI schemas merged) matching the route
-export function useSchemaFromRouter(): SchemaEntry | null {
+export function useSchemaFromRouter(source: SchemaSource): SchemaEntry | null {
   const params = useParams() as SchemaURLParams;
   const { schemas } = useContext(SpecContext);
 
   return useMemo(() => {
     if (!params?.name) return null;
-    const decodedName = decodeURIComponent(params.name);
-    return schemas.find(({ name }) => name === decodedName) ?? null;
-  }, [params?.name, schemas])
+    return FindSchema(schemas, source, decodeURIComponent(params.name));
+  }, [params?.name, schemas, source])
 }
 
 export type ChannelURLParams = {

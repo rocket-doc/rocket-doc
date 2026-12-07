@@ -6,7 +6,7 @@ import {
 } from 'openapi3-ts/oas31';
 import { stringify as stringifyYAML } from 'yaml';
 import { JsonValue } from './json';
-import { GetRef } from './ref';
+import { GetRef, IsBrokenRefError } from './ref';
 import { SpecDocument } from './spec_parsing';
 
 type GeneratedExample = { example: JsonValue; refStack: string[] };
@@ -50,6 +50,19 @@ function composedSchemas(schema: SchemaObject): (SchemaObject | ReferenceObject)
   return undefined;
 }
 
+// Resolves a schema for example generation: a broken reference gives an empty schema, its example is then `null`
+function resolveSchema(
+  schema: SchemaObject | ReferenceObject,
+  spec: SpecDocument
+): [SchemaObject, string | null] {
+  try {
+    return GetRef(schema, spec);
+  } catch (error) {
+    if (!IsBrokenRefError(error)) throw error;
+    return [{}, null];
+  }
+}
+
 function GenerateExampleForSchema(
   obj: SchemaObject,
   spec: SpecDocument,
@@ -61,7 +74,7 @@ function GenerateExampleForSchema(
   const composed = composedSchemas(obj);
   if (composed) {
     return composed.reduce<GeneratedExample>((merged, subSchema) => {
-      const [schema, usedRef] = GetRef(subSchema, spec);
+      const [schema, usedRef] = resolveSchema(subSchema, spec);
       if (usedRef && merged.refStack.includes(usedRef)) return merged; // Avoid circular references
       const generated = GenerateExampleForSchema(
         schema,
@@ -92,7 +105,7 @@ function GenerateExampleForSchema(
     case 'array': {
       if (!obj.items) return { example: [], refStack };
 
-      const [schema, usedRef] = GetRef(obj.items, spec);
+      const [schema, usedRef] = resolveSchema(obj.items, spec);
       if (usedRef) {
         if (refStack.includes(usedRef)) return { example: [], refStack }; // Avoid circular references
         refStack = [usedRef, ...refStack];
@@ -107,7 +120,7 @@ function GenerateExampleForSchema(
       const example: { [key: string]: JsonValue } = {};
       for (const [key, value] of Object.entries(obj.properties)) {
         let propertyRefStack = [...refStack];
-        const [schema, usedRef] = GetRef(value, spec);
+        const [schema, usedRef] = resolveSchema(value, spec);
         if (usedRef) {
           if (propertyRefStack.includes(usedRef)) {
             example[key] = null; // Avoid circular references
@@ -134,7 +147,7 @@ export function GenerateExampleStringForSchema(
 ): string {
   if (!obj) return '';
 
-  const [schema, usedRef] = GetRef(obj, spec);
+  const [schema, usedRef] = resolveSchema(obj, spec);
 
   const { example } = GenerateExampleForSchema(
     schema,

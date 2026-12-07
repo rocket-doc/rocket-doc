@@ -1,10 +1,10 @@
-import { ServersList } from "@/components/AsyncAPI/Servers";
+import { AsyncServers } from "@/components/AsyncAPI/Servers";
+import { SectionBoundary } from "@/components/Error/Error";
+import { InfoHeader } from "@/components/Home/InfoHeader";
 import { MarkdownWithUrl } from "@/components/MarkdownWithUrl";
 import { AsyncSecuritySchemeDescription, ChannelServers, ResolveAsyncSecuritySchemes } from "@/lib/asyncapi";
 import { AsyncAPIObject } from "@/lib/asyncapi_types";
-import { GetRef } from "@/lib/ref";
-import { IconExternalLink } from "@tabler/icons-react";
-import { Divider, Table, Tag, Typography } from "antd";
+import { Table, Typography } from "antd";
 import { ReactNode, useMemo } from "react";
 
 type AsyncHomeProps = {
@@ -19,45 +19,26 @@ type AsyncHomeProps = {
 export function AsyncHome({ spec, main, stats }: AsyncHomeProps) {
   const servers = useMemo(() => ChannelServers(spec), [spec]);
   const schemes = useMemo(() => ResolveAsyncSecuritySchemes(spec), [spec]);
-  const { info } = spec;
-  const externalDocs = info?.externalDocs && GetRef(info.externalDocs, spec)[0];
-  const Title = main ? "h1" : "h2";
+  const SectionTitle = main ? "h2" : "h3";
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <Title className={`${main ? "text-3xl" : "text-2xl"} font-bold m-0`}>{info?.title ?? "AsyncAPI"}</Title>
-        {info?.version && <Tag color="blue">v{info.version}</Tag>}
-        <Tag>AsyncAPI {spec.asyncapi}</Tag>
-      </div>
-      <div className="flex flex-wrap gap-4 text-sm">
-        {info?.license?.name && (
-          <span>
-            License:{" "}
-            {info.license.url
-              ? <a href={info.license.url} target="_blank" rel="noreferrer">{info.license.name}</a>
-              : info.license.name}
-          </span>
-        )}
-        {info?.contact?.email && <span>Contact: <a href={`mailto:${info.contact.email}`}>{info.contact.name ?? info.contact.email}</a></span>}
-        {info?.contact?.url && <a href={info.contact.url} target="_blank" rel="noreferrer">{info.contact.name ?? info.contact.url}</a>}
-        {info?.termsOfService && <a href={info.termsOfService} target="_blank" rel="noreferrer">Terms of service</a>}
-        {externalDocs?.url && (
-          <a href={externalDocs.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1">
-            {externalDocs.description ?? "External documentation"}<IconExternalLink size={14} />
-          </a>
-        )}
-      </div>
-
+    <InfoHeader
+      info={spec.info}
+      specLabel={`AsyncAPI ${spec.asyncapi}`}
+      externalDocs={spec.info?.externalDocs}
+      spec={spec}
+      main={main}
+      fallbackTitle="AsyncAPI"
+    >
       {stats}
 
       {servers.length > 0 && <div>
-        <h3 className="text-lg font-semibold">Servers</h3>
-        <ServersList spec={spec} servers={servers} />
+        <SectionTitle className="text-lg font-semibold">Servers</SectionTitle>
+        <SectionBoundary><AsyncServers spec={spec} servers={servers} /></SectionBoundary>
       </div>}
 
       {schemes.length > 0 && <div>
-        <h3 className="text-lg font-semibold">Security schemes</h3>
+        <SectionTitle className="text-lg font-semibold">Security schemes</SectionTitle>
         <Table
           size="small"
           pagination={false}
@@ -75,11 +56,6 @@ export function AsyncHome({ spec, main, stats }: AsyncHomeProps) {
           ]}
         />
       </div>}
-
-      {info?.description && <>
-        <Divider className="my-1" />
-        <MarkdownWithUrl>{info.description}</MarkdownWithUrl>
-      </>}
-    </div>
+    </InfoHeader>
   );
 }

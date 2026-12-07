@@ -1,16 +1,16 @@
 import { OpenAPIObject } from 'openapi3-ts/oas31';
 import { describe, expect, it } from 'vitest';
 import { AsyncAPIObject } from './asyncapi_types';
-import { FilterSchemas, MergeSchemas, SchemaRoute, SchemaUsages, SharedSchemaNames } from './schemas';
+import { FilterSchemas, FindSchema, MergeSchemas, SchemaRoute, SchemaUsages, SharedSchemaNames } from './schemas';
 import { asyncSpec } from './testdata/asyncapi';
 
 const openapi = {
   openapi: '3.1.0',
   info: { title: 'rest', version: '1' },
   paths: {
-    '/trips': {
+    '/orders': {
       post: {
-        operationId: 'startTrip',
+        operationId: 'startOrder',
         requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Start' } } } },
       },
     },
@@ -24,7 +24,7 @@ const openapi = {
   components: {
     schemas: {
       // Same content as in the AsyncAPI document, including the referenced ServiceError
-      Start: { properties: { error: { $ref: '#/components/schemas/ServiceError' }, trip_id: { type: 'string' } }, type: 'object' },
+      Start: { properties: { error: { $ref: '#/components/schemas/ServiceError' }, order_id: { type: 'string' } }, type: 'object' },
       ServiceError: { type: 'object', properties: { code: { type: 'integer' }, message: { type: 'string' } } },
       Pet: { type: 'object' },
     },
@@ -41,10 +41,10 @@ function withSchemas(spec: AsyncAPIObject, schemas: Record<string, unknown>): As
 describe('MergeSchemas', () => {
   it('keeps OpenAPI schemas as is', () => {
     const entries = MergeSchemas(openapi, null);
-    expect(entries.map(({ name, originalName, sources }) => [name, originalName, sources])).toEqual([
-      ['Pet', 'Pet', ['openapi']],
-      ['ServiceError', 'ServiceError', ['openapi']],
-      ['Start', 'Start', ['openapi']],
+    expect(entries.map(({ name, source, sources }) => [name, source, sources])).toEqual([
+      ['Pet', 'openapi', ['openapi']],
+      ['ServiceError', 'openapi', ['openapi']],
+      ['Start', 'openapi', ['openapi']],
     ]);
     expect(entries[0].document).toBe(openapi);
   });
@@ -70,31 +70,35 @@ describe('MergeSchemas', () => {
     expect(entries.find(({ name }) => name === 'Start')?.document).toBe(openapi);
   });
 
-  it('keeps both schemas on a name collision, the AsyncAPI one being suffixed', () => {
+  it('keeps both schemas on a name collision, each in its own namespace', () => {
     const entries = MergeSchemas(openapi, withSchemas(asyncSpec, { Pet: { type: 'string' } }));
-    const pets = entries.filter(({ originalName }) => originalName === 'Pet');
-    expect(pets.map(({ name, sources }) => [name, sources])).toEqual([
-      ['Pet', ['openapi']],
-      ['Pet (AsyncAPI)', ['asyncapi']],
+    const pets = entries.filter(({ name }) => name === 'Pet');
+    expect(pets.map(({ source, sources }) => [source, sources])).toEqual([
+      ['openapi', ['openapi']],
+      ['asyncapi', ['asyncapi']],
     ]);
     expect(pets[1].schema).toEqual({ type: 'string' });
+    expect(pets.map(SchemaRoute)).toEqual(['/schemas/Pet', '/asyncapi/schemas/Pet']);
   });
 
   it('does not merge schemas referencing colliding schemas', () => {
     const asyncapi = withSchemas(asyncSpec, { ServiceError: { type: 'string' } });
     expect([...SharedSchemaNames(openapi, asyncapi)]).toEqual([]);
-    expect(MergeSchemas(openapi, asyncapi).map(({ name }) => name)).toEqual([
-      'Avro', 'Pet', 'ServiceError', 'ServiceError (AsyncAPI)', 'Start', 'Start (AsyncAPI)',
+    expect(MergeSchemas(openapi, asyncapi).map(({ name, source }) => `${source}:${name}`)).toEqual([
+      'asyncapi:Avro', 'openapi:Pet', 'openapi:ServiceError', 'asyncapi:ServiceError', 'openapi:Start', 'asyncapi:Start',
     ]);
   });
+});
 
-  it('finds a free suffix', () => {
-    const spec = {
-      ...openapi,
-      components: { schemas: { ...openapi.components?.schemas, 'Pet (AsyncAPI)': { type: 'integer' } } },
-    } as OpenAPIObject;
-    const names = MergeSchemas(spec, withSchemas(asyncSpec, { Pet: { type: 'string' } })).map(({ name }) => name);
-    expect(names).toContain('Pet (AsyncAPI 2)');
+describe('FindSchema', () => {
+  it('finds a schema from the routes of the documents declaring it', () => {
+    const entries = MergeSchemas(openapi, asyncSpec);
+    // Shared schemas are reachable from both namespaces, so that AsyncAPI links never depend on the OpenAPI document
+    expect(FindSchema(entries, 'asyncapi', 'Start')).toBe(FindSchema(entries, 'openapi', 'Start'));
+    expect(FindSchema(entries, 'asyncapi', 'Start')?.document).toBe(openapi);
+    expect(FindSchema(entries, 'openapi', 'Avro')).toBeNull();
+    expect(FindSchema(entries, 'asyncapi', 'Avro')?.document).toBe(asyncSpec);
+    expect(FindSchema(entries, 'asyncapi', 'Pet')).toBeNull();
   });
 });
 
@@ -106,14 +110,15 @@ describe('FilterSchemas', () => {
 });
 
 describe('SchemaRoute', () => {
-  it('encodes the name', () => {
-    expect(SchemaRoute('Pet (AsyncAPI)')).toBe('/schemas/Pet%20(AsyncAPI)');
+  it('encodes the name in the namespace of its document', () => {
+    expect(SchemaRoute({ name: 'Pet Store', source: 'openapi' })).toBe('/schemas/Pet%20Store');
+    expect(SchemaRoute({ name: 'a/b', source: 'asyncapi' })).toBe('/asyncapi/schemas/a%2Fb');
   });
 });
 
 describe('SchemaUsages', () => {
   const entries = MergeSchemas(openapi, asyncSpec);
-  const entry = (name: string) => entries.find((e) => e.name === name)!;
+  const entry = (name: string) => FindSchema(entries, 'openapi', name)!;
   const usages = (name: string) => {
     const { operations, messages } = SchemaUsages(entry(name), openapi, asyncSpec);
     return { operations: operations.map(({ operationId }) => operationId), messages: messages.map(({ id }) => id) };
@@ -121,19 +126,19 @@ describe('SchemaUsages', () => {
 
   it('lists operations and messages using a schema directly or through other schemas and components', () => {
     expect(usages('ServiceError')).toEqual({
-      operations: ['startTrip', 'getError'],
-      messages: ['socket/clientStart', 'socket/serverStart', 'socket/serverError', 'rider/v2/clientStart'],
+      operations: ['startOrder', 'getError'],
+      messages: ['store/clientStart', 'store/serverStart', 'store/serverError', 'pets/v2/clientStart'],
     });
     expect(usages('Start')).toEqual({
-      operations: ['startTrip'],
-      messages: ['socket/clientStart', 'socket/serverStart', 'rider/v2/clientStart'],
+      operations: ['startOrder'],
+      messages: ['store/clientStart', 'store/serverStart', 'pets/v2/clientStart'],
     });
     expect(usages('Pet')).toEqual({ operations: [], messages: [] });
   });
 
   it('only looks into the documents declaring the schema', () => {
     const merged = MergeSchemas(openapi, withSchemas(asyncSpec, { Pet: { type: 'string' } }));
-    const asyncPet = merged.find(({ name }) => name === 'Pet (AsyncAPI)')!;
+    const asyncPet = FindSchema(merged, 'asyncapi', 'Pet')!;
     expect(SchemaUsages(asyncPet, openapi, asyncSpec).operations).toEqual([]);
   });
 });

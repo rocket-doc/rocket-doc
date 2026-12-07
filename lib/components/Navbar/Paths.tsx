@@ -1,3 +1,4 @@
+import { DirectionLegend } from "@/components/AsyncAPI/Direction";
 import DeprecatedTooltip from "@/components/DeprecatedTooltip";
 import { MethodBadge } from "@/components/MethodBadge";
 import { AsyncSectionTitle, ChannelRoute, ExtractChannels } from "@/lib/asyncapi";
@@ -86,8 +87,13 @@ function TagSection({ prefix, operationsByTag, tagDescriptions, activeKeys, setA
   </>)
 }
 
-function SectionTitle({ children }: { children: string }) {
-  return <div className="px-2 pt-3 pb-1 text-xs uppercase tracking-wide opacity-60">{children}</div>;
+const restTitle = "REST";
+
+function SectionTitle({ children, subtitle }: { children: string; subtitle?: string }) {
+  return (<div className="px-2 pt-3 pb-1">
+    <div className="text-xs uppercase tracking-wide opacity-60">{children}</div>
+    {subtitle && <div className="text-xs opacity-60 truncate" title={subtitle}>{subtitle}</div>}
+  </div>);
 }
 
 export default function Paths() {
@@ -140,6 +146,9 @@ export default function Paths() {
   if (!spec && !asyncSpec) return null;
   // Section titles are only needed when both REST & AsyncAPI documents are shown
   const titled = !!spec && !!asyncSpec;
+  const asyncTitle = asyncSpec ? AsyncSectionTitle(asyncSpec) : "";
+  // The navbar shows the OpenAPI title, the AsyncAPI one is recalled in its section when it differs
+  const asyncSubtitle = titled && asyncSpec?.info?.title !== spec?.info?.title ? asyncSpec?.info?.title : undefined;
   return (
     <div className="flex flex-col pb-4">
       <div className="sticky top-0 z-10 rd-sidebar py-2 px-2 w-full flex flex-col justify-center items-center gap-1 border-b" style={{ borderColor: "var(--rd-sidebar-border)" }}>
@@ -169,7 +178,7 @@ export default function Paths() {
       {operations.length === 0 && webhooks.length === 0 && channels.length === 0 && filteredSchemas.length === 0 && (
         <Empty className="mt-4" description={<span className="opacity-70">Nothing found</span>} />
       )}
-      {titled && operations.length > 0 && <SectionTitle>REST</SectionTitle>}
+      {titled && operations.length > 0 && <SectionTitle>{restTitle}</SectionTitle>}
       <TagSection
         prefix="paths"
         operationsByTag={operations}
@@ -178,7 +187,7 @@ export default function Paths() {
         setActiveKeys={setActiveKeys}
       />
       {webhooks.length > 0 && <>
-        <div className="px-2 pt-3 pb-1 text-xs uppercase tracking-wide opacity-60">Webhooks</div>
+        <SectionTitle>Webhooks</SectionTitle>
         <TagSection
           prefix="webhooks"
           operationsByTag={webhooks}
@@ -188,11 +197,14 @@ export default function Paths() {
         />
       </>}
       {channels.length > 0 && <>
-        {(titled || webhooks.length > 0) && <SectionTitle>{AsyncSectionTitle(asyncSpec!)}</SectionTitle>}
+        {/* Titled only next to REST sections, the legend explains the direction arrows of the messages */}
+        {(titled || webhooks.length > 0) && <SectionTitle subtitle={asyncSubtitle}>{asyncTitle}</SectionTitle>}
+        <DirectionLegend />
         <ChannelsSection channels={channels} collapseKey={channelCollapseKey} activeKeys={effectiveKeys} setActiveKeys={setActiveKeys} />
       </>}
       {filteredSchemas.length > 0 && <SchemasSection
         schemas={filteredSchemas}
+        sourceLabels={titled ? { openapi: restTitle, asyncapi: asyncTitle } : undefined}
         // Matching schemas are revealed while filtering
         open={schemasOpen || filter.trim() !== ""}
         setOpen={setSchemasOpen}

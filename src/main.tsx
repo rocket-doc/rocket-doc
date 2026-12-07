@@ -3,7 +3,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 
 // Documents can be picked with query parameters, eg. the bundled examples:
-// /?spec=/src/examples/fleet-rest.openapi.yaml&asyncapi=/src/examples/fleet-websocket.asyncapi.yaml
+// /?spec=/src/examples/petstore.yaml&asyncapi=/src/examples/petstore-events.yaml
 const params = new URLSearchParams(window.location.search)
 const asyncApiUrl = params.get('asyncapi') ?? undefined
 const specUrl = params.get('spec') ?? (asyncApiUrl ? undefined : 'https://petstore3.swagger.io/api/v3/openapi.json')

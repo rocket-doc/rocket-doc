@@ -1,6 +1,8 @@
 import DeprecatedTooltip from "@/components/DeprecatedTooltip";
-import { Error } from "@/components/Error/Error";
+import { BrokenRefAlert, Error, SectionBoundary } from "@/components/Error/Error";
+import { ExternalDocsLink } from "@/components/ExternalDocsLink";
 import { MethodBadge } from "@/components/MethodBadge";
+import { PageHeader } from "@/components/PageHeader";
 import { Parameters } from "@/components/Parameters/Parameters";
 import { ResponseHeaders } from "@/components/Operation/ResponseHeaders";
 import { Schema } from "@/components/Schema/Schema";
@@ -8,8 +10,7 @@ import { TryIt } from "@/components/TryIt/TryIt";
 import { SpecContext } from "@/lib/context";
 import { useOperationFromRouter } from "@/lib/hooks/router";
 import { HttpMethod, Operation as OperationType, OperationKind } from "@/lib/operations";
-import { GetRef } from "@/lib/ref";
-import { IconExternalLink } from "@tabler/icons-react";
+import { GetRef, ResolveRef } from "@/lib/ref";
 import { Alert, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { MediaTypeObject, OpenAPIObject, ResponseObject } from "openapi3-ts/oas31";
 import { useContext, useMemo } from "react";
@@ -33,24 +34,21 @@ export function Operation({ kind = "path" }: OperationProps) {
 
   return (
     <div className="m-2 max-w-5xl">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <MethodBadge method={operation.method} className="!text-sm" />
-          <h1 className="text-2xl font-semibold break-all font-mono m-0">{operation.path}</h1>
+      <PageHeader
+        badge={<MethodBadge method={operation.method} className="!text-sm" />}
+        title={operation.path}
+        monoTitle
+        flags={<>
           {operation.kind === "webhook" && <Tag color="geekblue">Webhook</Tag>}
           {operation.deprecated && <Tag color="red" className="flex items-center gap-1">Deprecated<DeprecatedTooltip /></Tag>}
-        </div>
-        {operation.summary && <h2 className="text-lg font-normal opacity-80 m-0">{operation.summary}</h2>}
-        <div className="flex flex-wrap items-center gap-2">
+        </>}
+        summary={operation.summary}
+        meta={<>
           {operation.operationId && <Typography.Text code copyable className="text-xs">{operation.operationId}</Typography.Text>}
           {operation.tags?.map((tag) => <Tag key={tag} className="m-0">{tag}</Tag>)}
-          {operation.externalDocs?.url && (
-            <a href={operation.externalDocs.url} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1">
-              {operation.externalDocs.description ?? "External documentation"}<IconExternalLink size={14} />
-            </a>
-          )}
-        </div>
-      </div>
+          <ExternalDocsLink docs={operation.externalDocs} spec={spec} className="text-xs" />
+        </>}
+      />
       <Tabs
         items={[
           {
@@ -60,10 +58,10 @@ export function Operation({ kind = "path" }: OperationProps) {
           },
           {
             label: <span>Try it!</span>,
-            key: "tryit", children: <TryIt
+            key: "tryit", children: <SectionBoundary resetKey={operation.id}><TryIt
               operation={operation}
               spec={spec}
-            />
+            /></SectionBoundary>
           },
         ]} />
     </div>
@@ -76,14 +74,6 @@ type OperationSchemaProps = {
 }
 
 function OperationSchema({ operation, spec }: OperationSchemaProps) {
-  const bodyObj = useMemo(() => GetRef(operation.requestBody, spec)[0], [operation, spec]);
-  const responses = useMemo(
-    () => Object.entries(operation.responses ?? {}).map(
-      ([status, response]) => [status, GetRef<ResponseObject>(response, spec)[0]] as const
-    ),
-    [operation, spec]
-  );
-
   return (<>
     {operation.kind === "webhook" && <Alert
       className="my-2"
@@ -100,45 +90,60 @@ function OperationSchema({ operation, spec }: OperationSchemaProps) {
     {
       operation.parameters?.length ? <>
         <h2 className="text-2xl">Parameters</h2>
-        <Parameters parameters={operation.parameters} />
+        <SectionBoundary resetKey={operation.id}><Parameters parameters={operation.parameters} /></SectionBoundary>
       </> : null
     }
-    {
-      bodyObj && <>
-        <h2 className="text-2xl">
-          Request Body
-          {bodyObj.required && <Tooltip title="Required"><span className="text-red-500 ml-1">*</span></Tooltip>}
-        </h2>
-        {bodyObj.description && <MarkdownWithUrl className="m-2 mr-0">{bodyObj.description}</MarkdownWithUrl>}
-        <Tabs items={
-          Object.entries(bodyObj.content ?? {}).map(([mediaType, mediaObj]) => {
-            return { key: mediaType, label: mediaType, children: <Schema schema={mediaObj.schema} spec={spec} /> }
-          })
-        } />
-      </>
-    }
-    {
-      responses.length > 0 && <>
-        <h2 className="text-2xl">Responses</h2>
-        <small className="text-s">Status</small>
-        <Tabs
-          tabBarStyle={{ marginBottom: 0 }}
-          items={responses.map(([status, response]) => ({
-            key: status,
-            label: status,
-            children: (<>
-              {response.description && <MarkdownWithUrl>{response.description}</MarkdownWithUrl>}
-              <ResponseHeaders headers={response.headers} spec={spec} />
-              {response.content && <Tabs
-                items={
-                  Object.entries(response.content).map(([mediaType, mediaObj]) => {
-                    return { key: mediaType, label: mediaType, children: <Schema schema={(mediaObj as MediaTypeObject).schema} spec={spec} /> }
-                  })
-                }
-              />}
-            </>)
-          }))} />
-      </>
-    }
+    {operation.requestBody && <SectionBoundary resetKey={operation.id}><RequestBody operation={operation} spec={spec} /></SectionBoundary>}
+    {Object.keys(operation.responses ?? {}).length > 0 && <>
+      <h2 className="text-2xl">Responses</h2>
+      <SectionBoundary resetKey={operation.id}><Responses operation={operation} spec={spec} /></SectionBoundary>
+    </>}
+  </>)
+}
+
+function RequestBody({ operation, spec }: OperationSchemaProps) {
+  const bodyObj = useMemo(() => GetRef(operation.requestBody, spec)[0], [operation, spec]);
+  if (!bodyObj) return null;
+  return (<>
+    <h2 className="text-2xl">
+      Request Body
+      {bodyObj.required && <Tooltip title="Required"><span className="text-red-500 ml-1">*</span></Tooltip>}
+    </h2>
+    {bodyObj.description && <MarkdownWithUrl className="m-2 mr-0">{bodyObj.description}</MarkdownWithUrl>}
+    <Tabs items={
+      Object.entries(bodyObj.content ?? {}).map(([mediaType, mediaObj]) => {
+        return { key: mediaType, label: mediaType, children: <Schema schema={mediaObj.schema} spec={spec} /> }
+      })
+    } />
+  </>)
+}
+
+function Responses({ operation, spec }: OperationSchemaProps) {
+  const responses = useMemo(
+    () => Object.entries(operation.responses ?? {}).map(
+      ([status, response]) => [status, ResolveRef<ResponseObject>(response, spec)] as const
+    ),
+    [operation, spec]
+  );
+
+  return (<>
+    <small className="text-s">Status</small>
+    <Tabs
+      tabBarStyle={{ marginBottom: 0 }}
+      items={responses.map(([status, { value: response, error }]) => ({
+        key: status,
+        label: status,
+        children: error ? <BrokenRefAlert error={error} /> : (<>
+          {response.description && <MarkdownWithUrl>{response.description}</MarkdownWithUrl>}
+          <ResponseHeaders headers={response.headers} spec={spec} />
+          {response.content && <Tabs
+            items={
+              Object.entries(response.content).map(([mediaType, mediaObj]) => {
+                return { key: mediaType, label: mediaType, children: <Schema schema={(mediaObj as MediaTypeObject).schema} spec={spec} /> }
+              })
+            }
+          />}
+        </>)
+      }))} />
   </>)
 }

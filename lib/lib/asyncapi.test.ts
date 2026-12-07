@@ -24,8 +24,8 @@ describe('ExtractChannels', () => {
 
   it('lists channels with their messages', () => {
     expect(channels.map(({ id, address, title }) => ({ id, address, title }))).toEqual([
-      { id: 'socket', address: '/socket', title: 'socket' },
-      { id: 'rider/v2', address: '/websocket/rider', title: 'Rider' },
+      { id: 'store', address: '/store', title: 'store' },
+      { id: 'pets/v2', address: '/pets/events', title: 'Pets' },
     ]);
     expect(CountMessages(channels)).toBe(5);
     expect(channels[0].messages.map(({ key, name }) => [key, name])).toEqual([
@@ -37,33 +37,33 @@ describe('ExtractChannels', () => {
   });
 
   it('deduces directions from the operations referencing channel messages', () => {
-    const socket = channels[0];
-    expect(socket.messages.map(({ actions }) => actions)).toEqual([['receive'], ['send'], ['send']]);
-    expect(socket.messages[0].operations.map(({ id }) => id)).toEqual(['receiveStart']);
-    expect(socket.operations.map(({ id }) => id)).toEqual(['receiveStart', 'sendStart', 'sendError']);
+    const store = channels[0];
+    expect(store.messages.map(({ actions }) => actions)).toEqual([['receive'], ['send'], ['send']]);
+    expect(store.messages[0].operations.map(({ id }) => id)).toEqual(['receiveStart']);
+    expect(store.operations.map(({ id }) => id)).toEqual(['receiveStart', 'sendStart', 'sendError']);
   });
 
   it('applies operations without messages to every message of their channel', () => {
-    const rider = channels[1];
-    expect(rider.messages.map(({ actions }) => actions)).toEqual([['receive'], ['receive', 'send']]);
+    const pets = channels[1];
+    expect(pets.messages.map(({ actions }) => actions)).toEqual([['receive'], ['receive', 'send']]);
   });
 
   it('does not mix up channels sharing a component message', () => {
-    const riderStart = FindMessage(asyncSpec, 'rider/v2', 'clientStart');
-    expect(riderStart?.operations.map(({ id }) => id)).toEqual(['riderReceive']);
+    const petsStart = FindMessage(asyncSpec, 'pets/v2', 'clientStart');
+    expect(petsStart?.operations.map(({ id }) => id)).toEqual(['petsReceive']);
   });
 
   it('filters channels and messages', () => {
-    expect(ExtractChannels(asyncSpec, 'RIDER').map(({ id, messages }) => [id, messages.length])).toEqual([['rider/v2', 2]]);
+    expect(ExtractChannels(asyncSpec, 'PETS').map(({ id, messages }) => [id, messages.length])).toEqual([['pets/v2', 2]]);
     expect(ExtractChannels(asyncSpec, 'error').map(({ id, messages }) => [id, messages.map(({ key }) => key)])).toEqual([
-      ['socket', ['serverError']],
+      ['store', ['serverError']],
     ]);
-    expect(ExtractChannels(asyncSpec, 'riderEcho')[0].messages.map(({ key }) => key)).toEqual(['clientAck']);
+    expect(ExtractChannels(asyncSpec, 'petsEcho')[0].messages.map(({ key }) => key)).toEqual(['clientAck']);
     expect(ExtractChannels(asyncSpec, 'nothing')).toEqual([]);
     expect(ExtractChannels(null)).toEqual([]);
   });
 
-  it('ignores unresolvable references', () => {
+  it('skips unresolvable references, as OpenAPI indexes do', () => {
     const broken = {
       asyncapi: '3.0.0',
       info: { title: 'broken', version: '1' },
@@ -81,42 +81,55 @@ describe('SearchAsyncAPI', () => {
   it('returns matching channels and messages', () => {
     const results = SearchAsyncAPI(asyncSpec, 'start');
     expect(results.channels).toEqual([]);
-    expect(results.messages.map(({ id }) => id)).toEqual(['socket/clientStart', 'socket/serverStart', 'rider/v2/clientStart']);
-    expect(SearchAsyncAPI(asyncSpec, 'legacy').channels.map(({ id }) => id)).toEqual(['socket']);
+    expect(results.messages.map(({ id }) => id)).toEqual(['store/clientStart', 'store/serverStart', 'pets/v2/clientStart']);
+    expect(SearchAsyncAPI(asyncSpec, 'legacy').channels.map(({ id }) => id)).toEqual(['store']);
     expect(SearchAsyncAPI(asyncSpec, ' ')).toEqual({ channels: [], messages: [] });
   });
 });
 
 describe('routes', () => {
   it('encodes channel ids and message keys', () => {
-    expect(ChannelRoute('rider/v2')).toBe('/channels/rider%2Fv2');
-    expect(MessageRoute('rider/v2', 'client Ack')).toBe('/channels/rider%2Fv2/messages/client%20Ack');
-    expect(FindChannel(asyncSpec, 'rider/v2')?.title).toBe('Rider');
+    expect(ChannelRoute('pets/v2')).toBe('/channels/pets%2Fv2');
+    expect(MessageRoute('pets/v2', 'client Ack')).toBe('/channels/pets%2Fv2/messages/client%20Ack');
+    expect(FindChannel(asyncSpec, 'pets/v2')?.title).toBe('Pets');
     expect(FindChannel(asyncSpec, 'unknown')).toBeNull();
-    expect(FindMessage(asyncSpec, 'socket', 'unknown')).toBeNull();
+    expect(FindMessage(asyncSpec, 'store', 'unknown')).toBeNull();
   });
 });
 
 describe('servers & security', () => {
   it('returns the servers of a channel, or every server', () => {
-    expect(ChannelServers(asyncSpec, FindChannel(asyncSpec, 'socket')!.channel).map(({ name }) => name)).toEqual(['main']);
-    expect(ChannelServers(asyncSpec, FindChannel(asyncSpec, 'rider/v2')!.channel).map(({ name }) => name)).toEqual(['main', 'ticket']);
+    expect(ChannelServers(asyncSpec, FindChannel(asyncSpec, 'store')!.channel).map(({ name }) => name)).toEqual(['main']);
+    expect(ChannelServers(asyncSpec, FindChannel(asyncSpec, 'pets/v2')!.channel).map(({ name }) => name)).toEqual(['main', 'ticket']);
   });
 
   it('builds server URLs', () => {
     const { ticket } = asyncSpec.servers as Record<string, never>;
-    expect(ServerUrl(ticket, '/websocket/rider')).toBe('wss://api.example.com/v1/websocket/rider');
-    expect(ServerUrl(ticket, 'rider')).toBe('wss://api.example.com/v1/rider');
+    expect(ServerUrl(ticket, '/pets/events')).toBe('wss://api.example.com/v1/pets/events');
+    expect(ServerUrl(ticket, 'pets')).toBe('wss://api.example.com/v1/pets');
     expect(ServerUrl(ticket)).toBe('wss://api.example.com/v1');
   });
 
   it('resolves security schemes', () => {
-    const [{ server }] = ChannelServers(asyncSpec, FindChannel(asyncSpec, 'socket')!.channel);
-    expect(ResolveSecurity(asyncSpec, server.security)).toEqual([
+    const [{ server }] = ChannelServers(asyncSpec, FindChannel(asyncSpec, 'store')!.channel);
+    expect(ResolveSecurity(asyncSpec, server!.security)).toEqual([
       { name: 'bearer', scheme: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
     ]);
     expect(ResolveSecurity(asyncSpec, [{ type: 'X509' }])).toEqual([{ name: 'scheme 1', scheme: { type: 'X509' } }]);
     expect(ResolveAsyncSecuritySchemes(asyncSpec).map(({ name }) => name)).toEqual(['bearer', 'ticket']);
+  });
+
+  it('keeps broken servers and security schemes, pages render them in place', () => {
+    const broken = {
+      ...asyncSpec,
+      channels: { a: { servers: [{ $ref: '#/servers/missing' }] } },
+    } as unknown as AsyncAPIObject;
+    const [entry] = ChannelServers(broken, broken.channels!.a as never);
+    expect(entry.name).toBe('missing');
+    expect(entry.error?.ref).toBe('#/servers/missing');
+    const [requirement] = ResolveSecurity(asyncSpec, [{ $ref: '#/components/securitySchemes/missing' }]);
+    expect(requirement.name).toBe('missing');
+    expect(requirement.error?.message).toBe('Reference not found: #/components/securitySchemes/missing');
   });
 
   it('describes security schemes', () => {
@@ -156,7 +169,7 @@ describe('ReplyMessages', () => {
   const operation = (id: string) => (asyncSpec.operations as Record<string, never>)[id];
 
   it('returns the reply messages of an operation', () => {
-    expect(ReplyMessages(asyncSpec, operation('riderEcho')).map(({ id }) => id)).toEqual(['rider/v2/clientAck']);
+    expect(ReplyMessages(asyncSpec, operation('petsEcho')).map(({ id }) => id)).toEqual(['pets/v2/clientAck']);
     expect(ReplyMessages(asyncSpec, operation('sendStart'))).toEqual([]);
   });
 

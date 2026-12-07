@@ -58,12 +58,12 @@ describe('GetRef', () => {
 describe('GetRef on other documents', () => {
   const asyncapi = {
     asyncapi: '3.0.0',
-    channels: { 'rider/v2': { messages: { start: { $ref: '#/components/messages/start' } } } },
+    channels: { 'pets/v2': { messages: { start: { $ref: '#/components/messages/start' } } } },
     components: { messages: { start: { name: 'start', payload: { $ref: '#/components/schemas/Start' } } }, schemas: { Start: { type: 'object' } } },
   };
 
   it('resolves references against any root document', () => {
-    expect(GetRef({ $ref: '#/channels/rider~1v2/messages/start' }, asyncapi)).toEqual([
+    expect(GetRef({ $ref: '#/channels/pets~1v2/messages/start' }, asyncapi)).toEqual([
       asyncapi.components.messages.start,
       '#/components/messages/start',
     ]);
@@ -71,9 +71,9 @@ describe('GetRef on other documents', () => {
   });
 
   it('splits and encodes pointers', () => {
-    expect(PointerTokens('#/channels/rider~1v2/messages/a%20b')).toEqual(['channels', 'rider/v2', 'messages', 'a b']);
+    expect(PointerTokens('#/channels/pets~1v2/messages/a%20b')).toEqual(['channels', 'pets/v2', 'messages', 'a b']);
     expect(PointerTokens('other.yaml#/a')).toEqual([]);
     expect(EncodePointerToken('a~b/c')).toBe('a~0b~1c');
-    expect(ResolvePointer(`#/channels/${EncodePointerToken('rider/v2')}`, asyncapi)).toBe(asyncapi.channels['rider/v2']);
+    expect(ResolvePointer(`#/channels/${EncodePointerToken('pets/v2')}`, asyncapi)).toBe(asyncapi.channels['pets/v2']);
   });
 });

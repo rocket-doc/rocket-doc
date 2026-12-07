@@ -3,7 +3,7 @@ import {
   SchemaObject,
 } from 'openapi3-ts/oas31';
 import { JsonValue } from './json';
-import { GetRef } from './ref';
+import { GetRef, IsBrokenRefError } from './ref';
 import { SpecDocument } from './spec_parsing';
 
 export type EnumDetail = { varname: string, description?: string, value: JsonValue };
@@ -20,12 +20,37 @@ export type ParsedType = {
   schema?: SchemaObject;
 };
 
+// Root type of a broken reference, see ParseType
+export const BrokenRefType = 'brokenRef';
+
+// Resolves a composed schema member, a broken reference is kept as is so that ParseType reports it in place
+function resolveOrKeep(schema: SchemaObject | ReferenceObject, spec: SpecDocument): SchemaObject {
+  try {
+    return GetRef(schema, spec)[0];
+  } catch (error) {
+    if (!IsBrokenRefError(error)) throw error;
+    return schema as SchemaObject;
+  }
+}
+
 export function ParseType(
   schema: SchemaObject | ReferenceObject | undefined,
   spec: SpecDocument,
   currentRefStack?: string[]
 ): ParsedType {
-  const [schemaResolved, usedRef] = GetRef(schema, spec);
+  let resolved: [SchemaObject | undefined, string | null];
+  try {
+    resolved = GetRef(schema, spec);
+  } catch (error) {
+    // Broken references are rendered in place, the rest of the schema stays readable
+    if (!IsBrokenRefError(error)) throw error;
+    return {
+      fullTypeString: `broken reference [${error.ref}]`,
+      refStack: currentRefStack ?? [],
+      rootType: BrokenRefType,
+    };
+  }
+  const [schemaResolved, usedRef] = resolved;
 
   if (usedRef && currentRefStack?.includes(usedRef)) {
     return {
@@ -104,7 +129,7 @@ export function ParseType(
     return {
       fullTypeString: 'one of',
       underlyingObjects: schemaResolved.oneOf.map(
-        (type) => GetRef(type, spec)[0]
+        (type) => resolveOrKeep(type, spec)
       ),
       refStack,
       rootType: 'oneOf',
@@ -114,7 +139,7 @@ export function ParseType(
     return {
       fullTypeString: 'all of',
       underlyingObjects: schemaResolved.allOf.map(
-        (type) => GetRef(type, spec)[0]
+        (type) => resolveOrKeep(type, spec)
       ),
       refStack,
       rootType: 'allOf',

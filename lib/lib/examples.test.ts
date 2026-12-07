@@ -1,14 +1,16 @@
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import { CountMessages, ExtractChannels } from './asyncapi';
 import { GetRef } from './ref';
-import { MergeSchemas } from './schemas';
-import { ParseSpecDocument, SpecDocument } from './spec_parsing';
+import { FindSchema, MergeSchemas } from './schemas';
+import { ParseSpecDocument } from './spec_parsing';
 
 // The bundled examples are loaded by the dev app, they must stay valid
+const examplesDir = resolve(__dirname, '../../src/examples');
+
 function loadExample(name: string) {
-  const path = resolve(__dirname, '../../src/examples', name);
+  const path = resolve(examplesDir, name);
   return ParseSpecDocument(readFileSync(path, 'utf8'), path);
 }
 
@@ -21,30 +23,25 @@ function collectRefs(value: unknown, refs: string[] = []): string[] {
 }
 
 describe('bundled examples', () => {
-  const asyncapi = loadExample('fleet-websocket.asyncapi.yaml');
-  const openapi = loadExample('fleet-rest.openapi.yaml');
-
-  it('are detected', () => {
-    expect(asyncapi.kind).toBe('asyncapi');
-    expect(openapi.kind).toBe('openapi');
+  it.each(readdirSync(examplesDir))('only hold resolvable references (%s)', (name) => {
+    const { spec } = loadExample(name);
+    collectRefs(spec).forEach((ref) => expect(() => GetRef({ $ref: ref }, spec), ref).not.toThrow());
   });
 
-  it.each([['asyncapi', asyncapi.spec], ['openapi', openapi.spec]] as [string, SpecDocument][])(
-    'only hold resolvable references (%s)',
-    (_, spec) => {
-      collectRefs(spec).forEach((ref) => expect(() => GetRef({ $ref: ref }, spec), ref).not.toThrow());
-    }
-  );
-
-  it('give every message a direction', () => {
+  it('pair petstore-events.yaml with petstore.yaml', () => {
+    const asyncapi = loadExample('petstore-events.yaml');
+    const openapi = loadExample('petstore.yaml');
     if (asyncapi.kind !== 'asyncapi' || openapi.kind !== 'openapi') throw new Error('unexpected kinds');
+
     const channels = ExtractChannels(asyncapi.spec);
-    expect(channels).toHaveLength(4);
-    expect(CountMessages(channels)).toBe(27);
+    expect(channels.map(({ id }) => id)).toEqual(['pets', 'pet', 'orders']);
+    expect(CountMessages(channels)).toBe(11);
     channels.forEach(({ messages }) => messages.forEach(({ id, actions }) => expect(actions, id).toHaveLength(1)));
 
-    // fleet.Vehicle differs, fleet.Trip references it: both are listed twice
-    const suffixed = MergeSchemas(openapi.spec, asyncapi.spec).filter(({ name, originalName }) => name !== originalName);
-    expect(suffixed.map(({ name }) => name)).toEqual(['fleet.Trip (AsyncAPI)', 'fleet.Vehicle (AsyncAPI)']);
+    // Pet and Error are identical in both documents and listed once, Pets differs and is listed twice
+    const schemas = MergeSchemas(openapi.spec, asyncapi.spec);
+    expect(FindSchema(schemas, 'asyncapi', 'Pet')?.sources).toEqual(['openapi', 'asyncapi']);
+    expect(FindSchema(schemas, 'asyncapi', 'Error')?.sources).toEqual(['openapi', 'asyncapi']);
+    expect(schemas.filter(({ name }) => name === 'Pets').map(({ source }) => source)).toEqual(['openapi', 'asyncapi']);
   });
 });

@@ -44,8 +44,9 @@ export type SchemaURLParams = {
   name: string;
 }
 
-export function SchemaRoute() {
-  const entry = useSchemaFromRouter();
+// Schema page, `source` tells which document routes it: `/schemas/:name` or `/asyncapi/schemas/:name`
+export function SchemaPage({ source }: { source: SchemaSource }) {
+  const entry = useSchemaFromRouter(source);
   const { spec, asyncSpec } = useContext(SpecContext);
   const usages = useMemo(() => entry && SchemaUsages(entry, spec, asyncSpec), [entry, spec, asyncSpec]);
 
@@ -59,10 +60,10 @@ export function SchemaRoute() {
     <div className="mt-1">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl m-0">Schema of: {name} </h1>
-        {!!asyncSpec && entry.sources.map((source) => <Tag key={source} className="m-0">{sourceLabels[source]}</Tag>)}
+        {!!spec && !!asyncSpec && entry.sources.map((source) => <Tag key={source} className="m-0">{sourceLabels[source]}</Tag>)}
       </div>
-      {name !== entry.originalName && <small className="opacity-70">
-        Declared as <code>{entry.originalName}</code> by the AsyncAPI document, renamed as the OpenAPI document declares a different schema with the same name.
+      {entry.sources.length > 1 && <small className="opacity-70">
+        Declared with the same content by both documents.
       </small>}
       {schema.description && <MarkdownWithUrl>{schema.description}</MarkdownWithUrl>}
       <UsedBy usages={usages} />
@@ -98,13 +99,13 @@ function UsedBy({ usages }: { usages: SchemaUsages }) {
         {usages.operations.map((operation) => <li key={operation.id}>
           <Link to={OperationRoute(operation)} className="flex items-center gap-2">
             <MethodBadge method={operation.method} />
-            <span className="font-mono text-sm break-all">{operation.path}</span>
+            <span className="font-mono text-sm break-all rd-link">{operation.path}</span>
           </Link>
         </li>)}
         {usages.messages.map((message) => <li key={message.id}>
           <Link to={MessageRoute(message.channelId, message.key)} className="flex items-center gap-2">
             <DirectionBadges actions={message.actions} short />
-            <span className="font-mono text-sm">{message.name}</span>
+            <span className="font-mono text-sm rd-link">{message.name}</span>
             <small className="opacity-70">{message.channelId}</small>
           </Link>
         </li>)}

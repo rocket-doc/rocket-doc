@@ -1,3 +1,4 @@
+import { BrokenRefType } from "@/lib/types";
 import { HTMLAttributes } from "react";
 
 export type ColoredTypeProps = {
@@ -20,6 +21,8 @@ export function ColoredType({ type, rootType, className, ...others }: ColoredTyp
       return <span className={"italic text-red-400 " + className} {...others}>{type}</span>;
     case "boolean":
       return <span className={"italic text-purple-500 " + className} {...others}>{type}</span>;
+    case BrokenRefType:
+      return <span className={"italic text-red-600 dark:text-red-400 " + className} title="This reference cannot be resolved in the document" {...others}>{type}</span>;
     case "const":
     case "enum":
     case "any":
