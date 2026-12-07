@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
   ### Fixed
 
+## [1.2.1] - 2026-12-07
+
+  ### Fixed
+
   - Updated `fast-xml-parser` to 4.5.7 and `react-router-dom` to 6.30.4 for security advisories
     (XML entity expansion and route matching DoS, open redirects)
   - Updated dev tooling with security advisories: `vitest` 3.2.7, `cross-spawn` 7.1.2
