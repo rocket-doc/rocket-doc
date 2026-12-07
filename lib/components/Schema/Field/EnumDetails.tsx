@@ -17,6 +17,7 @@ export function EnumDetails({ enumDetails, depth }: EnumDetailsProps): ReactNode
         <Table<EnumDetail>
           pagination={false}
           dataSource={enumDetails}
+          rowKey={({ value }) => JSON.stringify(value)}
           size="small"
           showHeader={false}
           rowHoverable={false}

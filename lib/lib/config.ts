@@ -1,4 +1,5 @@
-import { OpenAPIObject, SchemaObject } from "openapi3-ts/oas31";
+import { SchemaObject } from "openapi3-ts/oas31";
+import { SpecDocument } from "./spec_parsing";
 
 export type AppConfig = {
   defaultExpandedDepth?: number;
@@ -21,8 +22,9 @@ export type UserConfig = {
 
 export type Extensions = {
   // This component is used to render the details of a field in the schema for custom types
-  // if not provided, or returns null no custom rendering will be done
-  fieldDetails?: (req: { name: string; schema: SchemaObject; fullSpec: OpenAPIObject }) => {
+  // if not provided, or returns null no custom rendering will be done.
+  // `fullSpec` is the document declaring the schema: the OpenAPI one, or the AsyncAPI one for message payloads
+  fieldDetails?: (req: { name: string; schema: SchemaObject; fullSpec: SpecDocument }) => {
     component: (null | React.ComponentType);
     disablePadding?: boolean;
   };

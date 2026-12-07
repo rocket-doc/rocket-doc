@@ -1,5 +1,6 @@
 import { securityRoute } from '@/components/Security/Security';
 import { SpecContext, UserConfigContext } from '@/lib/context';
+import { DocumentTitle } from '@/lib/spec_parsing';
 import { IconBrightness, IconBrightnessFilled, IconKey } from '@tabler/icons-react';
 import { Switch, Tooltip } from 'antd';
 import React, { useContext } from 'react';
@@ -18,7 +19,7 @@ type NavbarProps = {
 };
 
 const Navbar: React.FC<NavbarProps> = ({ logo, showSpecFileLoader, showClearSpec, defaultTitle, onNavigate }) => {
-  const { spec } = useContext(SpecContext);
+  const { spec, asyncSpec } = useContext(SpecContext);
   const { config, setConfig } = useContext(UserConfigContext);
 
   return (
@@ -28,7 +29,7 @@ const Navbar: React.FC<NavbarProps> = ({ logo, showSpecFileLoader, showClearSpec
       <div className="p-3 flex items-center gap-2">
         <Link to="/" className="flex items-center min-w-0" style={{ color: 'var(--rd-sidebar-fg)' }}>
           <img src={logo} className="mr-2" style={{ height: '2rem' }} alt="" />
-          <span className="leading-8 text-xl font-semibold truncate">{spec?.info?.title ?? defaultTitle}</span>
+          <span className="leading-8 text-xl font-semibold truncate">{DocumentTitle(spec, asyncSpec) ?? defaultTitle}</span>
         </Link>
         <Switch
           checkedChildren={<div className='h-[22px] flex items-center'><IconBrightnessFilled size={20} /></div>}

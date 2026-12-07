@@ -1,6 +1,6 @@
 import { OpenAPIObject } from 'openapi3-ts/oas31';
 import { describe, expect, it } from 'vitest';
-import { GetRef } from './ref';
+import { EncodePointerToken, GetRef, PointerTokens, ResolvePointer } from './ref';
 
 const spec = {
   openapi: '3.1.0',
@@ -52,5 +52,28 @@ describe('GetRef', () => {
 
   it('throws on circular reference chains', () => {
     expect(() => GetRef({ $ref: '#/components/schemas/Loop' }, spec)).toThrow(/Circular reference/);
+  });
+});
+
+describe('GetRef on other documents', () => {
+  const asyncapi = {
+    asyncapi: '3.0.0',
+    channels: { 'pets/v2': { messages: { start: { $ref: '#/components/messages/start' } } } },
+    components: { messages: { start: { name: 'start', payload: { $ref: '#/components/schemas/Start' } } }, schemas: { Start: { type: 'object' } } },
+  };
+
+  it('resolves references against any root document', () => {
+    expect(GetRef({ $ref: '#/channels/pets~1v2/messages/start' }, asyncapi)).toEqual([
+      asyncapi.components.messages.start,
+      '#/components/messages/start',
+    ]);
+    expect(GetRef(asyncapi.components.messages.start.payload, asyncapi)[0]).toEqual({ type: 'object' });
+  });
+
+  it('splits and encodes pointers', () => {
+    expect(PointerTokens('#/channels/pets~1v2/messages/a%20b')).toEqual(['channels', 'pets/v2', 'messages', 'a b']);
+    expect(PointerTokens('other.yaml#/a')).toEqual([]);
+    expect(EncodePointerToken('a~b/c')).toBe('a~0b~1c');
+    expect(ResolvePointer(`#/channels/${EncodePointerToken('pets/v2')}`, asyncapi)).toBe(asyncapi.channels['pets/v2']);
   });
 });

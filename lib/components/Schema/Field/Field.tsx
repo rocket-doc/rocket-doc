@@ -1,6 +1,6 @@
 import { ConfigContext, ExtensionsContext } from "@/lib/context";
 import { ParsedType } from "@/lib/types";
-import { OpenAPIObject } from "openapi3-ts/oas31";
+import { SpecDocument } from "@/lib/spec_parsing";
 import { ReactNode, useContext, useState } from "react";
 import { FieldBase } from "./Base";
 import { EnumDetails } from "./EnumDetails";
@@ -10,7 +10,7 @@ type FieldProps = {
   name: string;
   type: ParsedType;
   depth: number;
-  spec: OpenAPIObject;
+  spec: SpecDocument;
   hideBase?: boolean;
 }
 

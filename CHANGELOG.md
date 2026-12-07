@@ -6,7 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+  ### Features
+
+  - Added AsyncAPI 3 support: `asyncApiUrl` prop / `async-api-url` attribute, alone or alongside the OpenAPI document,
+    with channel and message pages, message directions, servers & security on the home page, sidebar and search indexing
+  - Added a "Schemas" sidebar section listing the OpenAPI and AsyncAPI schemas, and the operations & messages using each schema
+  - "Import file" accepts AsyncAPI documents, and an OpenAPI and an AsyncAPI file together
+  - A document failing to load no longer hides the other one, the error is shown with a "Retry" button
+
+  ### Changed
+
+  - The `fieldDetails` extension receives `fullSpec: OpenAPIObject | AsyncAPIObject`, the document declaring the schema:
+    TypeScript implementations reading OpenAPI fields must narrow it first (eg. `"openapi" in fullSpec`)
+  - "Import file" replaces the whole documentation, including documents loaded from URLs
+  - The sidebar shows HTTP methods as colored text, without badge border nor background
+
   ### Fixed
+
+  - Fixed broken `$ref` blanking the whole page: they are reported in place, see "Broken references" in README.md
+  - Fixed missing React keys in the enum details table
+  - Fixed the `spec-url` attribute name in README.md
 
 ## [1.1.0] - 2026-06-16
 
@@ -14,6 +33,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added standalone package
   - Added key management page in sidebar
   - Some minor UI changes
+
+  ### Features
+
+  - Added support for OpenAPI 3.1 webhooks, with their own sidebar section and routes
+  - Added path level parameters & servers inheritance, and server variables in "Try it"
+  - Added response headers rendering
+  - Added a "Security keys" page sharing credential profiles with "Try it"
+  - Added a standalone browser bundle embedding React (`dist/index.standalone.umd.js`)
+  - Added a detailed OpenAPI support map in README.md
+  - Added unit tests (Vitest) and a GitHub Actions CI running lint, typecheck, test and build
+  - Updated the UI with a modern sidebar, method badges and a responsive mobile layout
+
+  ### Fixed
+
+  - Fixed YAML specifications loaded from a URL not being parsed
+  - Fixed `$ref` resolution for JSON pointer escaping, chained and circular references
 
 ## [1.0.18] - 2026-06-16
 

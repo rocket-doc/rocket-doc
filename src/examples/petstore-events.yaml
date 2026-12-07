@@ -1,0 +1,275 @@
+asyncapi: 3.0.0
+info:
+  title: Swagger Petstore events
+  version: 1.0.0
+  description: |
+    Real-time events of the Swagger Petstore, over a websocket. Load it next to `petstore.yaml` to see both
+    documents side by side: `Pet` and `Error` are declared identically by both, `Pets` differs.
+
+    Every message is a JSON object `{"type": <message type>, "data": <payload>}`.
+    Client messages carrying a `requestId` header are answered with a message carrying the same `requestId`.
+  license:
+    name: MIT
+  externalDocs:
+    description: AsyncAPI 3 specification
+    url: https://www.asyncapi.com/docs/reference/specification/v3.0.0
+defaultContentType: application/json
+servers:
+  production:
+    host: petstore.swagger.io
+    pathname: /v1
+    protocol: wss
+    description: Authenticated with an API key.
+    security:
+      - $ref: '#/components/securitySchemes/apiKey'
+  sandbox:
+    host: sandbox.petstore.swagger.io
+    pathname: /v1
+    protocol: wss
+    description: Test data reset every day, no authentication.
+channels:
+  pets:
+    address: /pets/events
+    title: Pets
+    summary: Creations and updates of every pet
+    messages:
+      subscribe:
+        $ref: '#/components/messages/subscribe'
+      subscribed:
+        $ref: '#/components/messages/subscribed'
+      petCreated:
+        $ref: '#/components/messages/petCreated'
+      petUpdated:
+        $ref: '#/components/messages/petUpdated'
+      error:
+        $ref: '#/components/messages/error'
+  pet:
+    address: /pets/{petId}/events
+    title: Pet
+    summary: Updates of a single pet
+    parameters:
+      petId:
+        $ref: '#/components/parameters/petId'
+    messages:
+      petUpdated:
+        $ref: '#/components/messages/petUpdated'
+      petAdopted:
+        $ref: '#/components/messages/petAdopted'
+  orders:
+    address: /store/orders
+    title: Orders
+    description: Places orders and follows their status. Only available in production.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      placeOrder:
+        $ref: '#/components/messages/placeOrder'
+      orderPlaced:
+        $ref: '#/components/messages/orderPlaced'
+      orderStatusChanged:
+        $ref: '#/components/messages/orderStatusChanged'
+      error:
+        $ref: '#/components/messages/error'
+operations:
+  subscribeToPets:
+    action: receive
+    channel:
+      $ref: '#/channels/pets'
+    messages:
+      - $ref: '#/channels/pets/messages/subscribe'
+    reply:
+      messages:
+        - $ref: '#/channels/pets/messages/subscribed'
+  sendPetEvents:
+    action: send
+    channel:
+      $ref: '#/channels/pets'
+    messages:
+      - $ref: '#/channels/pets/messages/subscribed'
+      - $ref: '#/channels/pets/messages/petCreated'
+      - $ref: '#/channels/pets/messages/petUpdated'
+      - $ref: '#/channels/pets/messages/error'
+  sendPetUpdates:
+    action: send
+    channel:
+      $ref: '#/channels/pet'
+  placeOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/placeOrder'
+    reply:
+      messages:
+        - $ref: '#/channels/orders/messages/orderPlaced'
+        - $ref: '#/channels/orders/messages/error'
+  sendOrderEvents:
+    action: send
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/orderPlaced'
+      - $ref: '#/channels/orders/messages/orderStatusChanged'
+      - $ref: '#/channels/orders/messages/error'
+components:
+  schemas:
+    # Same as in petstore.yaml, listed once
+    Pet:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        tag:
+          type: string
+    # Same as in petstore.yaml, listed once
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+    # Differs from petstore.yaml, both are listed
+    Pets:
+      type: object
+      description: Pets matching a subscription
+      properties:
+        pets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Pet'
+        tag:
+          type: string
+    Order:
+      type: object
+      required:
+        - petId
+        - quantity
+      properties:
+        id:
+          type: integer
+          format: int64
+        petId:
+          type: integer
+          format: int64
+        quantity:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+    RequestHeaders:
+      type: object
+      properties:
+        requestId:
+          type: string
+          description: Identifies the request in its answer
+    OrderStatus:
+      type: string
+      enum:
+        - placed
+        - approved
+        - delivered
+  parameters:
+    petId:
+      description: Id of the pet to follow
+      examples:
+        - '42'
+      location: $message.payload#/data/id
+  correlationIds:
+    requestId:
+      description: Copied from the client message to its answer
+      location: $message.header#/requestId
+  messages:
+    subscribe:
+      name: subscribe
+      summary: Subscribes to the pets with a tag, every pet when omitted
+      headers:
+        $ref: '#/components/schemas/RequestHeaders'
+      correlationId:
+        $ref: '#/components/correlationIds/requestId'
+      payload:
+        type: object
+        properties:
+          type:
+            const: subscribe
+          data:
+            type: object
+            properties:
+              tag:
+                type: string
+      examples:
+        - payload:
+            type: subscribe
+            data:
+              tag: dog
+    subscribed:
+      name: subscribed
+      summary: Answer to subscribe, with the pets currently matching
+      correlationId:
+        $ref: '#/components/correlationIds/requestId'
+      payload:
+        $ref: '#/components/schemas/Pets'
+    petCreated:
+      name: petCreated
+      summary: A pet was added to the store
+      payload:
+        $ref: '#/components/schemas/Pet'
+    petUpdated:
+      name: petUpdated
+      summary: A pet was updated
+      payload:
+        $ref: '#/components/schemas/Pet'
+    petAdopted:
+      name: petAdopted
+      summary: A pet was adopted, replaced by orderStatusChanged
+      deprecated: true
+      payload:
+        $ref: '#/components/schemas/Pet'
+    placeOrder:
+      name: placeOrder
+      summary: Places an order for a pet
+      headers:
+        $ref: '#/components/schemas/RequestHeaders'
+      correlationId:
+        $ref: '#/components/correlationIds/requestId'
+      payload:
+        $ref: '#/components/schemas/Order'
+      examples:
+        - payload:
+            petId: 42
+            quantity: 1
+    orderPlaced:
+      name: orderPlaced
+      summary: Answer to placeOrder, the order was placed
+      correlationId:
+        $ref: '#/components/correlationIds/requestId'
+      payload:
+        $ref: '#/components/schemas/Order'
+    orderStatusChanged:
+      name: orderStatusChanged
+      summary: The status of an order changed
+      payload:
+        $ref: '#/components/schemas/Order'
+    error:
+      name: error
+      summary: A client message failed
+      correlationId:
+        $ref: '#/components/correlationIds/requestId'
+      payload:
+        $ref: '#/components/schemas/Error'
+  securitySchemes:
+    apiKey:
+      type: httpApiKey
+      name: api_key
+      in: query
+      description: API key of the store account

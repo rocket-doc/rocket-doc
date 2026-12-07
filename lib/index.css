@@ -13,6 +13,10 @@
   --color-connect: #3f51b5;
   --color-trace: #0d9488;
 
+  /* Message directions, distinct from the HTTP methods colors */
+  --color-direction-receive: #0891b2;
+  --color-direction-send: #d97706;
+
   /* Sidebar surfaces, overridden in dark mode */
   --rd-sidebar-bg: #111827;
   --rd-sidebar-bg-hover: #1f2937;
@@ -114,4 +118,44 @@ body.dark {
   .rd-sidebar-item {
     transition: none;
   }
+}
+
+/* Message direction badges, see components/AsyncAPI/Direction.tsx */
+.rd-direction-receive {
+  color: var(--color-direction-receive);
+}
+.rd-direction-send {
+  color: var(--color-direction-send);
+}
+/* Text only badge: no border nor background */
+.rd-method-badge.rd-badge-plain {
+  justify-content: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+}
+/* In the navbar, a fixed width keeps the operation & message names aligned */
+.rd-sidebar .rd-method-badge.rd-badge-plain {
+  width: 2rem;
+}
+
+/* Document a schema comes from, in the sidebar when both documents are loaded */
+.rd-source-label {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--rd-sidebar-fg-muted);
+}
+
+/* In-page links, the base styles reset links to the text color */
+.rd-link {
+  color: #2563eb;
+}
+.rd-link:hover {
+  text-decoration: underline;
+}
+body.dark .rd-link {
+  color: #60a5fa;
 }

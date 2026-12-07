@@ -25,6 +25,7 @@ function rocketPropsFromElement(rocketDoc: Element): AppProps {
     showFileImport: !rocketDoc.hasAttribute("hide-file-import"),
     logo: rocketDoc.getAttribute("logo") ?? undefined,
     specUrl: rocketDoc.getAttribute("spec-url") ?? undefined,
+    asyncApiUrl: rocketDoc.getAttribute("async-api-url") ?? undefined,
     specRequiredSecurity: parseJSONBestEffort(rocketDoc.getAttribute("spec-required-security")),
     specRequiredSecurityScopes: rocketDoc.getAttribute("spec-required-security-scopes")?.split(",") ?? undefined,
     config: parseJSONBestEffort(rocketDoc.getAttribute("config")),

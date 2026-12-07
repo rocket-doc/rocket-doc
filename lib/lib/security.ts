@@ -1,4 +1,4 @@
-import { GetRef } from '@/lib/ref';
+import { TryGetRef } from '@/lib/ref';
 import { OpenAPIObject, SecuritySchemeObject } from 'openapi3-ts/oas31';
 
 // Security schemes may be declared as references, they are resolved once for the whole spec
@@ -9,11 +9,8 @@ export function ResolveSecuritySchemes(
 
   return Object.fromEntries(
     Object.entries(spec.components?.securitySchemes ?? {}).flatMap(([name, scheme]) => {
-      try {
-        return [[name, GetRef<SecuritySchemeObject>(scheme, spec)[0]]];
-      } catch {
-        return []; // Ignore schemes with unresolvable references
-      }
+      const resolved = TryGetRef<SecuritySchemeObject>(scheme, spec);
+      return resolved ? [[name, resolved]] : []; // Indexes skip broken references
     })
   );
 }

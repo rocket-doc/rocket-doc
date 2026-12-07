@@ -1,9 +1,9 @@
 import { OperationURLParams } from "@/components/Operation/Operation";
 import { SchemaURLParams } from "@/components/Schema/Schema";
+import { AsyncChannelEntry, AsyncMessageEntry, FindChannel, FindMessage } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import { FindOperation, Operation, OperationKind } from "@/lib/operations";
-import { GetRef } from "@/lib/ref";
-import { ReferenceObject, SchemaObject } from "openapi3-ts/oas31";
+import { FindSchema, SchemaEntry, SchemaSource } from "@/lib/schemas";
 import { useContext, useMemo } from "react";
 import { useParams } from "react-router-dom";
 
@@ -17,18 +17,35 @@ export function useOperationFromRouter(kind: OperationKind = "path"): Operation 
   );
 }
 
-export function useSchemaFromRouter(): { schema: SchemaObject | ReferenceObject, name: string } | null {
+// useSchemaFromRouter returns the schema entry (OpenAPI and AsyncAPI schemas merged) matching the route
+export function useSchemaFromRouter(source: SchemaSource): SchemaEntry | null {
   const params = useParams() as SchemaURLParams;
-  const { spec } = useContext(SpecContext);
+  const { schemas } = useContext(SpecContext);
 
   return useMemo(() => {
     if (!params?.name) return null;
-    const decodedName = decodeURIComponent(params.name);
+    return FindSchema(schemas, source, decodeURIComponent(params.name));
+  }, [params?.name, schemas, source])
+}
 
-    const schema = spec?.components?.schemas?.[decodedName];
-    if (!schema || !spec) return null;
+export type ChannelURLParams = {
+  channelId: string;
+  messageKey?: string;
+}
 
-    // Schemas may be declared as a reference to another schema
-    return { schema: GetRef<SchemaObject>(schema, spec)[0], name: decodedName };
-  }, [params?.name, spec])
+export function useChannelFromRouter(): AsyncChannelEntry | null {
+  const params = useParams() as ChannelURLParams;
+  const { asyncSpec } = useContext(SpecContext);
+
+  return useMemo(() => FindChannel(asyncSpec, params?.channelId), [asyncSpec, params?.channelId]);
+}
+
+export function useMessageFromRouter(): AsyncMessageEntry | null {
+  const params = useParams() as ChannelURLParams;
+  const { asyncSpec } = useContext(SpecContext);
+
+  return useMemo(
+    () => FindMessage(asyncSpec, params?.channelId, params?.messageKey),
+    [asyncSpec, params?.channelId, params?.messageKey]
+  );
 }

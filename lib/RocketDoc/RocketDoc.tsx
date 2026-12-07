@@ -1,22 +1,27 @@
 import rocketLogo from "@/assets/rocket-doc.png";
-import { ErrorBoundary, Error as ErrorElement } from "@/components/Error/Error";
+import { Channel } from "@/components/AsyncAPI/Channel";
+import { Message } from "@/components/AsyncAPI/Message";
+import { Error as ErrorElement, RouteBoundary } from "@/components/Error/Error";
 import { Home } from "@/components/Home/Home";
 import Navbar from "@/components/Navbar/Navbar";
 import { Operation } from "@/components/Operation/Operation";
-import { SchemaRoute } from "@/components/Schema/Schema";
+import { SchemaPage } from "@/components/Schema/Schema";
 import SearchModal from "@/components/SearchModal/SearchModal";
 import { Security, securityRoute } from "@/components/Security/Security";
 import SecurityRequirement from "@/components/SecurityRequirement/SecurityRequirement";
 import '@/index.css';
 import { AppConfig, DefaultConfig, Extensions, UserConfig } from "@/lib/config";
+import { AsyncAPIObject } from "@/lib/asyncapi_types";
 import { ConfigContext, ExtensionsContext, ModalContext, SpecContext, UserConfigContext } from "@/lib/context";
 import { useIsMobile } from "@/lib/hooks/media";
 import usePersistentState from "@/lib/hooks/persistant";
 import { specificationCredentialsDefaultSchemeName } from "@/lib/local_storage";
+import { MergeSchemas } from "@/lib/schemas";
+import { DocumentTitle, ParsedSpec } from "@/lib/spec_parsing";
 import { IconMenu2 } from "@tabler/icons-react";
 import { Alert, Button, ConfigProvider as AntdConfigProvider, Drawer, Spin, Splitter, theme } from "antd";
 import { OpenAPIObject, SecuritySchemeObject } from "openapi3-ts/oas31";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
   BrowserRouter,
   HashRouter,
@@ -29,14 +34,17 @@ export type AppProps = {
   config?: AppConfig;
   logo?: string;
   specUrl?: string;
+  // URL of an AsyncAPI 3 document, rendered alongside (or instead of) the OpenAPI one
+  asyncApiUrl?: string;
   specRequiredSecurity?: SecuritySchemeObject;
   specRequiredSecurityScopes?: string[];
   showFileImport?: boolean;
   extensions?: Extensions;
 };
 
-export default function RocketDoc({ logo, config, extensions, showFileImport, specUrl, specRequiredSecurity, specRequiredSecurityScopes }: AppProps) {
+export default function RocketDoc({ logo, config, extensions, showFileImport, specUrl, asyncApiUrl, specRequiredSecurity, specRequiredSecurityScopes }: AppProps) {
   const [spec, setSpec] = useState<OpenAPIObject | null>(null);
+  const [asyncSpec, setAsyncSpec] = useState<AsyncAPIObject | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [userConfig, setUserConfig] = usePersistentState<UserConfig>("userConfig", { darkMode: false });
   const [navbarSize, setNavbarSize] = usePersistentState("navbarSize", 0.21111);
@@ -46,7 +54,22 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
 
   useBodyDarkClass(userConfig)
 
-  const { savedCreds, setSavedCreds, specError, reloadSpec, loadingSpec } = useSpecUrlWithSecurity(specUrl, setSpec, specRequiredSecurity)
+  const loadSpec = useCallback((parsed: ParsedSpec) => {
+    if (parsed.kind === "asyncapi") setAsyncSpec(parsed.spec);
+    else setSpec(parsed.spec);
+  }, []);
+  const schemas = useMemo(() => MergeSchemas(spec, asyncSpec), [spec, asyncSpec]);
+  const specUrls = useMemo(() => [specUrl, asyncApiUrl], [specUrl, asyncApiUrl]);
+  const hasSpec = !!spec || !!asyncSpec;
+
+  const { savedCreds, setSavedCreds, specError, clearSpecError, reloadSpec, loadingSpec } = useSpecUrlWithSecurity(specUrls, loadSpec, specRequiredSecurity)
+
+  // Imported files replace every loaded document, documents from different sources are never mixed
+  const replaceSpecs = (documents: ParsedSpec[]) => {
+    setSpec(documents.find((parsed) => parsed.kind === "openapi")?.spec as OpenAPIObject | undefined ?? null);
+    setAsyncSpec(documents.find((parsed) => parsed.kind === "asyncapi")?.spec as AsyncAPIObject | undefined ?? null);
+    clearSpecError();
+  };
 
   const appConfig = { ...DefaultConfig, ...config }
   const Router = appConfig.routerType === "browser" ? BrowserRouter : HashRouter
@@ -55,7 +78,7 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
     <Navbar
       logo={logo ?? rocketLogo}
       showSpecFileLoader={showFileImport ?? true}
-      showClearSpec={!!spec && !!specUrl && !!specRequiredSecurity}
+      showClearSpec={hasSpec && !!(specUrl || asyncApiUrl) && !!specRequiredSecurity}
       defaultTitle={appConfig.defaultTitle}
       onNavigate={() => setDrawerOpen(false)}
     />
@@ -63,7 +86,7 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
 
   const content = (
     <>
-      {!spec && <SpecPlaceholder
+      {!hasSpec && <SpecPlaceholder
         loading={loadingSpec}
         error={specError}
         onLoad={reloadSpec}
@@ -75,33 +98,32 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
           typeAsName
         />}
       />}
-      {spec && <Routes>
+      {hasSpec && specError && <Alert
+        className="m-2"
+        type="warning"
+        showIcon
+        closable
+        message="Part of the documentation could not be loaded"
+        description={specError}
+        action={<Button size="small" onClick={reloadSpec} loading={loadingSpec}>Retry</Button>}
+      />}
+      {hasSpec && <RouteBoundary><Routes>
         <Route path="*" element={<ErrorElement title="Not Found" message="The page you are looking for does not exist, or not for this spec" />} />
-        <Route index element={<Home />} ErrorBoundary={ErrorBoundary} />
-        <Route
-          path="/operations/:method/:path"
-          element={<Operation kind="path" />}
-          ErrorBoundary={ErrorBoundary}
-        />
-        <Route
-          path="/webhooks/:method/:path"
-          element={<Operation kind="webhook" />}
-          ErrorBoundary={ErrorBoundary}
-        />
-        <Route path={securityRoute} element={<Security />} ErrorBoundary={ErrorBoundary} />
-        <Route
-          path="/schemas/:name"
-          Component={SchemaRoute}
-          ErrorBoundary={ErrorBoundary}
-          loader={({ params }) => ({ name: params.name })}
-        />
-      </Routes>}
+        <Route index element={<Home />} />
+        <Route path="/operations/:method/:path" element={<Operation kind="path" />} />
+        <Route path="/webhooks/:method/:path" element={<Operation kind="webhook" />} />
+        <Route path="/channels/:channelId" element={<Channel />} />
+        <Route path="/channels/:channelId/messages/:messageKey" element={<Message />} />
+        <Route path={securityRoute} element={<Security />} />
+        <Route path="/schemas/:name" element={<SchemaPage source="openapi" />} />
+        <Route path="/asyncapi/schemas/:name" element={<SchemaPage source="asyncapi" />} />
+      </Routes></RouteBoundary>}
     </>
   );
 
   return (
     <ModalContext.Provider value={{ isOpen: modalOpen, setIsOpen: setModalOpen }}>
-      <SpecContext.Provider value={{ spec, setSpec }}>
+      <SpecContext.Provider value={{ spec, setSpec, asyncSpec, setAsyncSpec, replaceSpecs, schemas }}>
         <UserConfigContext.Provider value={{ config: userConfig, setConfig: setUserConfig }}>
           <ConfigContext.Provider value={appConfig}>
             <ExtensionsContext.Provider value={extensions ?? {}}>
@@ -120,7 +142,7 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
                         onClick={() => setDrawerOpen(true)}
                         style={{ color: 'var(--rd-sidebar-fg)' }}
                       />
-                      <span className="truncate">{spec?.info?.title ?? appConfig.defaultTitle}</span>
+                      <span className="truncate">{DocumentTitle(spec, asyncSpec) ?? appConfig.defaultTitle}</span>
                     </div>
                     <Drawer
                       open={drawerOpen}
@@ -170,11 +192,11 @@ function SpecPlaceholder({ loading, error, onLoad, securityRequirement }: SpecPl
   return (
     <div className="flex justify-center items-center flex-col min-h-screen gap-3 p-4">
       {securityRequirement && <div className="w-full max-w-lg">
-        <h1 className="text-xl mb-2 text-center">Credentials are required to access the OpenAPI specification</h1>
+        <h1 className="text-xl mb-2 text-center">Credentials are required to access the specification</h1>
         {securityRequirement}
       </div>}
       {error && <Alert className="w-full max-w-lg" type="error" showIcon message="Could not load the specification" description={error} />}
-      <Button type="primary" onClick={onLoad}>Load OpenAPI</Button>
+      <Button type="primary" onClick={onLoad}>Load specification</Button>
     </div>
   )
 }
