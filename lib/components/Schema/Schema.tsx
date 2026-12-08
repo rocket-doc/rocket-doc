@@ -32,7 +32,7 @@ export function Schema({ schema, spec }: SchemaProps) {
   if (!parsedType.underlyingObject && !parsedType.underlyingObjects) return <ColoredType type={parsedType.fullTypeString} rootType={parsedType.rootType} />;
   return (
     <>
-      <table>
+      <table className="w-full">
         <tbody>
           <ObjectRows depth={0} type={parsedType} spec={spec} />
         </tbody>
@@ -71,7 +71,7 @@ export function SchemaPage({ source }: { source: SchemaSource }) {
       {
         parsedType.underlyingObjects ? <h3 className="my-1 text-xl">{parsedType.isAllOf ? "All of" : "One of"}</h3> : null
       }
-      <table>
+      <table className="w-full">
         <tbody>
           <Field spec={document} type={parsedType} depth={0} hideBase name={name} />
         </tbody>
