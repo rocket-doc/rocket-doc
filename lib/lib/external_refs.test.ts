@@ -1,15 +1,23 @@
 import { OpenAPIObject, SchemaObject } from 'openapi3-ts/oas31';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExtractChannels, FindMessage, SearchAsyncAPI } from './asyncapi';
 import { AsyncAPIObject } from './asyncapi_types';
 import { GenerateExampleStringForSchema } from './example';
-import { DocumentLocations, IsExternalRef, ResolveExternalRefs, SplitRef, TargetsOpenAPI } from './external_refs';
+import {
+  DocumentLocations,
+  ExternalDocumentFetcher,
+  ExternalRefAllowList,
+  FetchExternalDocuments,
+  IsExternalRef,
+  ResolveExternalRefs,
+  SplitRef,
+  TargetsOpenAPI,
+} from './external_refs';
 import { Language } from './language';
 import { GetRef, IsBrokenRefError, TryGetRef } from './ref';
 import { FindSchema, MergeSchemas, SchemaUsages } from './schemas';
 import { BrokenRefType, ParseType } from './types';
 
-// The OpenAPI document served next to the AsyncAPI one, as `doc.json`
 const openapi = {
   openapi: '3.1.0',
   info: { title: 'rest', version: '1' },
@@ -42,8 +50,6 @@ const openapi = {
   },
 } as unknown as OpenAPIObject;
 
-// AsyncAPI document of the same API: schemas declared by the OpenAPI document are referenced, not copied.
-// `ServiceError` is still copied with the same content (older generators), `Ack` only exists here.
 const asyncapi = {
   asyncapi: '3.1.0',
   info: { title: 'events', version: '1' },
@@ -87,7 +93,6 @@ const asyncapi = {
   },
 } as unknown as AsyncAPIObject;
 
-// Both documents fetched side by side, as `doc.json` and `asyncapi.json`
 const locations: DocumentLocations = {
   openapi: 'https://api.example.com/v1/doc.json?enum_varnames=1',
   asyncapi: 'https://api.example.com/v1/asyncapi.json',
@@ -272,7 +277,6 @@ describe('external references to another document', () => {
 });
 
 describe('external references without OpenAPI document', () => {
-  // AsyncAPI document loaded alone, or imported alone
   it('are rendered as broken references naming the schema', () => {
     const data = ParseType(petPayloadData(asyncapi), asyncapi);
     expect(data).toMatchObject({
@@ -296,5 +300,127 @@ describe('external references without OpenAPI document', () => {
     const ack = SchemaUsages(FindSchema(entries, 'asyncapi', 'Ack')!, null, asyncapi);
     expect(ack.messages.map(({ id }) => id)).toEqual(['pets/ack']);
     expect(SearchAsyncAPI(asyncapi, 'pet').messages.map(({ id }) => id)).toEqual(['pets/petUpdated']);
+  });
+});
+
+function asyncapiWith(schemas: Record<string, unknown>): AsyncAPIObject {
+  return { asyncapi: '3.1.0', info: { title: 'events', version: '1' }, components: { schemas } } as unknown as AsyncAPIObject;
+}
+
+const files: Record<string, unknown> = {
+  'https://api.example.com/v1/common.json': {
+    $defs: {
+      Error: { type: 'object', properties: { code: { type: 'integer' }, detail: { $ref: 'detail.json' } } },
+      Node: { type: 'object', properties: { next: { $ref: '#/$defs/Node' }, pet: { $ref: 'doc.json#/components/schemas/pet.Owner' } } },
+    },
+  },
+  'https://api.example.com/v1/detail.json': { type: 'string', example: 'boom' },
+  'https://api.example.com/v1/a.json': { type: 'object', properties: { b: { $ref: 'b.json' } } },
+  'https://api.example.com/v1/b.json': { type: 'object', properties: { a: { $ref: 'a.json' } } },
+  'https://schemas.example.org/pet.json': { type: 'object', properties: { tag: { type: 'string' } } },
+};
+
+function fakeFetch() {
+  const fetched: string[] = [];
+  const fetchDocument = async (url: URL) => {
+    fetched.push(url.href);
+    if (!(url.href in files)) throw new Error('unexpected status 404');
+    return files[url.href];
+  };
+  return { fetched, fetchDocument };
+}
+
+const sameOrigin = ExternalRefAllowList([locations.openapi!, locations.asyncapi!]);
+
+async function load(spec: AsyncAPIObject, isAllowed = sameOrigin) {
+  const { fetched, fetchDocument } = fakeFetch();
+  const { documents, errors } = await FetchExternalDocuments(spec, locations, fetchDocument, isAllowed);
+  return { fetched, errors, resolved: ResolveExternalRefs(spec, openapi, locations, documents)! };
+}
+
+describe('FetchExternalDocuments', () => {
+  it('fetches each document once, whatever the number of references to it', async () => {
+    const { fetched, errors, resolved } = await load(asyncapiWith({
+      A: { $ref: 'common.json#/$defs/Error' },
+      B: { $ref: './common.json#/$defs/Error' },
+      C: { $ref: 'https://api.example.com/v1/common.json#/$defs/Node' },
+    }));
+    expect(fetched.sort()).toEqual(['https://api.example.com/v1/common.json', 'https://api.example.com/v1/detail.json']);
+    expect(errors).toEqual([]);
+
+    const schemas = resolved.components!.schemas!;
+    expect(schemas.A).toEqual({ $ref: '#/components/schemas/Error' });
+    expect(schemas.B).toEqual({ $ref: '#/components/schemas/Error' });
+    expect(GetRef<SchemaObject>((schemas.Error as SchemaObject).properties!.detail, resolved)[0]).toEqual({ type: 'string', example: 'boom' });
+  });
+
+  it('never fetches the OpenAPI document loaded alongside', async () => {
+    const { fetched, resolved } = await load(asyncapi);
+    expect(fetched).toEqual([]);
+    expect(petPayloadData(resolved)).toEqual({ $ref: '#/components/schemas/pet.Pet' });
+  });
+
+  it('resolves recursive references, cycles included', async () => {
+    const { fetched, resolved } = await load(asyncapiWith({ Node: { $ref: 'common.json#/$defs/Node' }, A: { $ref: 'a.json' } }));
+    expect(fetched.filter((url) => url.endsWith('a.json') || url.endsWith('b.json'))).toHaveLength(2);
+
+    const schemas = resolved.components!.schemas! as Record<string, SchemaObject>;
+    expect(schemas.A).toEqual({ $ref: '#/components/schemas/a' });
+    expect(schemas.a.properties!.b).toEqual({ $ref: '#/components/schemas/b' });
+    expect(schemas.b.properties!.a).toEqual({ $ref: '#/components/schemas/a' });
+    expect(schemas['Node (common.json)'].properties!.next).toEqual({ $ref: '#/components/schemas/Node (common.json)' });
+    expect(schemas['Node (common.json)'].properties!.pet).toEqual({ $ref: '#/components/schemas/pet.Owner' });
+    expect(schemas['pet.Owner']).toEqual(openapi.components!.schemas!['pet.Owner']);
+  });
+
+  it('does not fetch the hosts which are not allowed', async () => {
+    const spec = asyncapiWith({ Pet: { $ref: 'https://schemas.example.org/pet.json' } });
+    const denied = await load(spec);
+    expect(denied.fetched).toEqual([]);
+    expect(ParseType(denied.resolved.components!.schemas!.Pet, denied.resolved)).toMatchObject({ rootType: BrokenRefType });
+
+    const allowed = await load(spec, ExternalRefAllowList([locations.asyncapi!], ['schemas.example.org']));
+    expect(allowed.fetched).toEqual(['https://schemas.example.org/pet.json']);
+    expect(GetRef(allowed.resolved.components!.schemas!.Pet, allowed.resolved)[0]).toEqual(files['https://schemas.example.org/pet.json']);
+  });
+
+  it('renders the documents which could not be fetched as broken references', async () => {
+    const { errors, resolved } = await load(asyncapiWith({ Missing: { $ref: 'missing.json#/$defs/X' }, Error: { $ref: 'common.json#/$defs/Error' } }));
+    expect(errors).toEqual(['https://api.example.com/v1/missing.json: unexpected status 404']);
+    const schemas = resolved.components!.schemas!;
+    expect(schemas.Missing).toEqual({ $ref: 'missing.json#/$defs/X' });
+    expect(ParseType(schemas.Missing, resolved)).toMatchObject({ rootType: BrokenRefType });
+    expect(GetRef(schemas.Error, resolved)[0]).toMatchObject({ type: 'object' });
+  });
+});
+
+describe('ExternalRefAllowList', () => {
+  it('allows the origins of the spec URLs and the given hosts', () => {
+    const isAllowed = ExternalRefAllowList(['/v1/doc.json'], ['schemas.example.org', 'https://cdn.example.net'], 'https://api.example.com/doc');
+    expect(isAllowed(new URL('https://api.example.com/v2/x.json'))).toBe(true);
+    expect(isAllowed(new URL('https://schemas.example.org/x.json'))).toBe(true);
+    expect(isAllowed(new URL('https://cdn.example.net/x.json'))).toBe(true);
+    expect(isAllowed(new URL('http://api.example.com/x.json'))).toBe(false);
+    expect(isAllowed(new URL('https://evil.example.com/x.json'))).toBe(false);
+    expect(isAllowed(new URL('file:///etc/x.json'))).toBe(false);
+  });
+});
+
+describe('ExternalDocumentFetcher', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the spec credentials, only to the allowed origins', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"type":"string"}', { headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const fetchDocument = ExternalDocumentFetcher(
+      { headers: { 'X-ApiKey': 'secret' }, query: { token: 't' } },
+      ExternalRefAllowList([locations.asyncapi!]),
+    );
+
+    expect(await fetchDocument(new URL('https://api.example.com/v1/common.json'))).toEqual({ type: 'string' });
+    expect(fetchMock).toHaveBeenCalledWith('https://api.example.com/v1/common.json?token=t', { headers: { 'X-ApiKey': 'secret' }, method: 'GET' });
+
+    await expect(fetchDocument(new URL('https://evil.example.com/common.json'))).rejects.toThrow('host not allowed');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

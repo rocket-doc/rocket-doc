@@ -13,7 +13,7 @@ import '@/index.css';
 import { AppConfig, DefaultConfig, Extensions, UserConfig } from "@/lib/config";
 import { AsyncAPIObject } from "@/lib/asyncapi_types";
 import { ConfigContext, ExtensionsContext, ModalContext, SpecContext, UserConfigContext } from "@/lib/context";
-import { DocumentLocations, ResolveExternalRefs } from "@/lib/external_refs";
+import { DocumentLocations, ExternalDocumentFetcher, ExternalDocuments, ExternalRefAllowList, FetchExternalDocuments, ResolveExternalRefs } from "@/lib/external_refs";
 import { useIsMobile } from "@/lib/hooks/media";
 import usePersistentState from "@/lib/hooks/persistant";
 import { specificationCredentialsDefaultSchemeName } from "@/lib/local_storage";
@@ -39,15 +39,16 @@ export type AppProps = {
   asyncApiUrl?: string;
   specRequiredSecurity?: SecuritySchemeObject;
   specRequiredSecurityScopes?: string[];
+  externalRefAllowedHosts?: string[];
   showFileImport?: boolean;
   extensions?: Extensions;
 };
 
-export default function RocketDoc({ logo, config, extensions, showFileImport, specUrl, asyncApiUrl, specRequiredSecurity, specRequiredSecurityScopes }: AppProps) {
+export default function RocketDoc({ logo, config, extensions, showFileImport, specUrl, asyncApiUrl, specRequiredSecurity, specRequiredSecurityScopes, externalRefAllowedHosts }: AppProps) {
   const [spec, setSpec] = useState<OpenAPIObject | null>(null);
   const [asyncSpec, setAsyncSpec] = useState<AsyncAPIObject | null>(null);
-  // Where each document comes from, to resolve the AsyncAPI references to the OpenAPI document
   const [locations, setLocations] = useState<DocumentLocations>({});
+  const [external, setExternal] = useState<{ documents: ExternalDocuments; error: string }>(noExternalDocuments);
   const [modalOpen, setModalOpen] = useState(false);
   const [userConfig, setUserConfig] = usePersistentState<UserConfig>("userConfig", { darkMode: false });
   const [navbarSize, setNavbarSize] = usePersistentState("navbarSize", 0.21111);
@@ -62,13 +63,29 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
     else setSpec(parsed.spec);
     setLocations((current) => ({ ...current, [parsed.kind]: parsed.location }));
   }, []);
-  // External references of the AsyncAPI document to the OpenAPI one (`doc.json#/components/schemas/...`) are resolved against it
-  const resolvedAsyncSpec = useMemo(() => ResolveExternalRefs(asyncSpec, spec, locations), [asyncSpec, spec, locations]);
+  const resolvedAsyncSpec = useMemo(
+    () => ResolveExternalRefs(asyncSpec, spec, locations, external.documents),
+    [asyncSpec, spec, locations, external]
+  );
   const schemas = useMemo(() => MergeSchemas(spec, resolvedAsyncSpec), [spec, resolvedAsyncSpec]);
   const specUrls = useMemo(() => [specUrl, asyncApiUrl], [specUrl, asyncApiUrl]);
   const hasSpec = !!spec || !!asyncSpec;
 
-  const { savedCreds, setSavedCreds, specError, clearSpecError, reloadSpec, loadingSpec } = useSpecUrlWithSecurity(specUrls, loadSpec, specRequiredSecurity)
+  const { savedCreds, setSavedCreds, specError, clearSpecError, reloadSpec, loadingSpec, authInfos } = useSpecUrlWithSecurity(specUrls, loadSpec, specRequiredSecurity)
+
+  const allowedHosts = externalRefAllowedHosts?.join(",");
+  useEffect(() => {
+    setExternal(noExternalDocuments);
+    if (!asyncSpec) return;
+
+    let cancelled = false;
+    const isAllowed = ExternalRefAllowList(specUrls.filter((url): url is string => !!url), allowedHosts?.split(","), window.location.href);
+    FetchExternalDocuments(asyncSpec, locations, ExternalDocumentFetcher(authInfos, isAllowed), isAllowed).then(({ documents, errors }) => {
+      if (!cancelled) setExternal({ documents, error: errors.length ? `Could not load the referenced documents ${errors.join(", ")}` : "" });
+    });
+    return () => { cancelled = true };
+  }, [asyncSpec, locations, authInfos, specUrls, allowedHosts]);
+  const loadError = [specError, external.error].filter(Boolean).join(". ");
 
   // Imported files replace every loaded document, documents from different sources are never mixed
   const replaceSpecs = (documents: ParsedSpec[]) => {
@@ -107,13 +124,13 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
           typeAsName
         />}
       />}
-      {hasSpec && specError && <Alert
+      {hasSpec && loadError && <Alert
         className="m-2"
         type="warning"
         showIcon
         closable
         message="Part of the documentation could not be loaded"
-        description={specError}
+        description={loadError}
         action={<Button size="small" onClick={reloadSpec} loading={loadingSpec}>Retry</Button>}
       />}
       {hasSpec && <RouteBoundary><Routes>
@@ -209,6 +226,8 @@ function SpecPlaceholder({ loading, error, onLoad, securityRequirement }: SpecPl
     </div>
   )
 }
+
+const noExternalDocuments = { documents: new Map(), error: "" };
 
 function useBodyDarkClass(cfg: UserConfig) {
   useEffect(() => {

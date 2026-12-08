@@ -1,7 +1,9 @@
 import { OpenAPIObject } from 'openapi3-ts/oas31';
+import type { AuthInformations } from '@/components/SecurityRequirement/schemes';
 import { AsyncAPIObject } from './asyncapi_types';
 import { StableStringify } from './json';
 import { EncodePointerToken, IsBrokenRefError, PointerTokens, ResolvePointer } from './ref';
+import { ParseSpecContent } from './spec_parsing';
 
 type RefObject = Record<string, unknown> & { $ref: string };
 
@@ -14,7 +16,6 @@ function hasOwn(object: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
-// SplitRef splits a reference into the URI of its document (empty for a local reference) and its fragment (`#/...`)
 export function SplitRef(ref: string): { uri: string; fragment: string } {
   const index = ref.indexOf('#');
   return index < 0 ? { uri: ref, fragment: '' } : { uri: ref.slice(0, index), fragment: ref.slice(index) };
@@ -24,8 +25,9 @@ export function IsExternalRef(ref: string): boolean {
   return SplitRef(ref).uri !== '';
 }
 
-// Where each document comes from: the absolute URL it was fetched from, or the name of the imported file
 export type DocumentLocations = { openapi?: string; asyncapi?: string };
+
+export type ExternalDocuments = Map<string, unknown>;
 
 function parseURL(url: string, base?: string): URL | null {
   try {
@@ -35,23 +37,22 @@ function parseURL(url: string, base?: string): URL | null {
   }
 }
 
-// Last segment of a path or URL, without query nor fragment
 function fileName(location: string): string {
   const path = location.split(/[?#]/)[0];
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-// TargetsOpenAPI tells whether the URI part of a reference of the AsyncAPI document designates the OpenAPI document:
-// - both documents fetched: the URI resolved against the AsyncAPI document URL is the OpenAPI document URL, queries ignored
-//   (`doc.json` from `https://api.example.com/v1/asyncapi.json` targets `https://api.example.com/v1/doc.json?filter=1`),
-// - otherwise, eg. imported files: the URI names the OpenAPI file.
+function withoutFragment(url: URL): string {
+  return url.href.split('#')[0];
+}
+
 export function TargetsOpenAPI(uri: string, locations: DocumentLocations): boolean {
   if (uri === '' || !locations.openapi) return false;
 
   const openapiURL = parseURL(locations.openapi);
-  const asyncapiURL = locations.asyncapi ? parseURL(locations.asyncapi) : null;
-  if (openapiURL && asyncapiURL) {
-    const target = parseURL(uri, asyncapiURL.href);
+  const baseURL = locations.asyncapi ? parseURL(locations.asyncapi) : null;
+  if (openapiURL && baseURL) {
+    const target = parseURL(uri, baseURL.href);
     return target !== null && target.origin === openapiURL.origin && target.pathname === openapiURL.pathname;
   }
 
@@ -59,13 +60,73 @@ export function TargetsOpenAPI(uri: string, locations: DocumentLocations): boole
   return name !== '' && name === fileName(locations.openapi);
 }
 
-function hasExternalRefs(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  if (isRefObject(value) && IsExternalRef(value.$ref)) return true;
-  return Object.values(value).some(hasExternalRefs);
+function documentKey(uri: string, base: string | undefined, openapi: string | undefined): string | null {
+  if (TargetsOpenAPI(uri, { openapi, asyncapi: base })) return openapi!;
+  const url = parseURL(uri, base && parseURL(base) ? base : undefined);
+  return url && /^https?:$/.test(url.protocol) ? withoutFragment(url) : null;
 }
 
-// Copies a JSON value, every reference object (its other fields rewritten first) is replaced by `mapRef` result
+function externalURIs(value: unknown, uris = new Set<string>()): Set<string> {
+  if (typeof value !== 'object' || value === null) return uris;
+  if (isRefObject(value) && IsExternalRef(value.$ref)) uris.add(SplitRef(value.$ref).uri);
+  Object.values(value).forEach((child) => externalURIs(child, uris));
+  return uris;
+}
+
+export type FetchDocument = (url: URL) => Promise<unknown>;
+
+// FetchExternalDocuments fetches, once each, the documents referenced by the AsyncAPI document and by the fetched
+// documents. The OpenAPI document and the URLs `isAllowed` rejects are not fetched.
+export async function FetchExternalDocuments(
+  asyncapi: AsyncAPIObject,
+  locations: DocumentLocations,
+  fetchDocument: FetchDocument,
+  isAllowed: (url: URL) => boolean,
+): Promise<{ documents: ExternalDocuments; errors: string[] }> {
+  const documents: ExternalDocuments = new Map();
+  const errors: string[] = [];
+  const seen = new Set<string>();
+
+  const targets = (content: unknown, base: string | undefined) => [...externalURIs(content)].flatMap((uri) => {
+    const key = documentKey(uri, base, locations.openapi);
+    if (key === null || key === locations.openapi || seen.has(key) || !isAllowed(new URL(key))) return [];
+    seen.add(key);
+    return [key];
+  });
+
+  for (let keys = targets(asyncapi, locations.asyncapi); keys.length > 0;) {
+    const fetched = await Promise.all(keys.map(async (key) => {
+      try {
+        const content = await fetchDocument(new URL(key));
+        documents.set(key, content);
+        return [key, content] as const;
+      } catch (error) {
+        errors.push(`${key}: ${error instanceof Error ? error.message : error}`);
+        return null;
+      }
+    }));
+    keys = fetched.flatMap((entry) => (entry ? targets(entry[1], entry[0]) : []));
+  }
+  return { documents, errors };
+}
+
+export function ExternalRefAllowList(specUrls: string[], allowedHosts: string[] = [], base?: string): (url: URL) => boolean {
+  const origins = new Set(specUrls.flatMap((url) => parseURL(url, base)?.origin ?? []));
+  const hosts = new Set(allowedHosts.map((host) => host.trim().toLowerCase()).filter(Boolean));
+  return (url) => /^https?:$/.test(url.protocol) && (origins.has(url.origin) || hosts.has(url.host) || hosts.has(url.origin));
+}
+
+export function ExternalDocumentFetcher(auth: AuthInformations, isAllowed: (url: URL) => boolean): FetchDocument {
+  return async (target) => {
+    if (!isAllowed(target)) throw new Error('host not allowed');
+    const url = new URL(target);
+    Object.entries(auth.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value));
+    const response = await fetch(url.toString(), { headers: auth.headers ?? {}, method: 'GET' });
+    if (!response.ok) throw new Error(`unexpected status ${response.status}`);
+    return ParseSpecContent(await response.text(), response.headers.get('content-type') ?? target.pathname);
+  };
+}
+
 function rewriteRefs(value: unknown, mapRef: (ref: RefObject) => unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => rewriteRefs(item, mapRef));
   if (typeof value !== 'object' || value === null) return value;
@@ -80,75 +141,96 @@ function schemaPointer(name: string, path: string[]): string {
   return ['#', 'components', 'schemas', name, ...path].map((token, i) => (i === 0 ? token : EncodePointerToken(token))).join('/');
 }
 
-// ResolveExternalRefs resolves the external references of an AsyncAPI document which target the OpenAPI document loaded
-// alongside (`doc.json#/components/schemas/Pet`, see TargetsOpenAPI) against it, nothing is fetched.
-// It returns a copy of the AsyncAPI document in which:
-// - a reference to an OpenAPI schema becomes a local reference, the schema (and the schemas it references) being
-//   added to `components.schemas` under the same name. Their content is the OpenAPI one, so the "Schemas" section
-//   lists them once (see MergeSchemas). A name the AsyncAPI document already declares with another content is
-//   imported as `<name> (OpenAPI)`;
-// - a reference to another part of the OpenAPI document is replaced by its target.
-// References which cannot be resolved (no OpenAPI document, another document, unknown target, circular chain) are kept
-// as they are, and rendered as broken references. The document is returned as is when it has no external reference.
+function isSpecDocument(document: unknown): boolean {
+  return typeof document === 'object' && document !== null && ('openapi' in document || 'asyncapi' in document);
+}
+
+function child(value: unknown, ...path: string[]): unknown {
+  return path.reduce<unknown>((current, token) => (
+    typeof current === 'object' && current !== null && hasOwn(current, token) ? (current as Record<string, unknown>)[token] : undefined
+  ), value);
+}
+
+// Part of a document imported as a schema: `components.schemas.<name>`, `$defs.<name>`, `definitions.<name>`,
+// or the whole document for JSON schema files
+function schemaTarget(document: unknown, key: string, tokens: string[]): { length: number; name: string } | null {
+  const [first, second, third] = tokens;
+  if (first === 'components' && second === 'schemas' && third !== undefined && child(document, first, second, third) !== undefined) {
+    return { length: 3, name: third };
+  }
+  if ((first === '$defs' || first === 'definitions') && second !== undefined && child(document, first, second) !== undefined) {
+    return { length: 2, name: second };
+  }
+  if (isSpecDocument(document)) return null;
+  return { length: 0, name: fileName(key).replace(/\.(json|ya?ml)$/i, '') || 'schema' };
+}
+
+// ResolveExternalRefs returns a copy of the AsyncAPI document whose external references are resolved against the
+// OpenAPI document and the fetched documents (see FetchExternalDocuments). Referenced schemas are imported into
+// `components.schemas` with their original content, so MergeSchemas lists the OpenAPI ones once; other references
+// are inlined. Unresolved references are kept, and rendered as broken references.
 export function ResolveExternalRefs(
   asyncapi: AsyncAPIObject | null,
   openapi: OpenAPIObject | null,
   locations: DocumentLocations,
+  fetched: ExternalDocuments = new Map(),
 ): AsyncAPIObject | null {
-  if (!asyncapi || !openapi || !hasExternalRefs(asyncapi)) return asyncapi;
+  const documents = new Map(fetched);
+  if (openapi && locations.openapi) documents.set(locations.openapi, openapi);
+  if (!asyncapi || documents.size === 0 || externalURIs(asyncapi).size === 0) return asyncapi;
 
-  const openapiSchemas = (openapi.components?.schemas ?? {}) as Record<string, unknown>;
   const asyncapiSchemas = (asyncapi.components?.schemas ?? {}) as Record<string, unknown>;
   const imported: Record<string, unknown> = {};
-  // Name of each OpenAPI schema in the resolved AsyncAPI document
   const names = new Map<string, string>();
 
-  const importSchema = (name: string, uri: string): string => {
-    let local = names.get(name);
+  const importSchema = (key: string, prefix: string[], name: string): string => {
+    const id = `${key}#${prefix.map(EncodePointerToken).join('/')}`;
+    let local = names.get(id);
     if (local !== undefined) return local;
 
-    if (hasOwn(asyncapiSchemas, name) && StableStringify(asyncapiSchemas[name]) === StableStringify(openapiSchemas[name])) {
-      names.set(name, name);
+    const content = child(documents.get(key), ...prefix);
+    if (hasOwn(asyncapiSchemas, name) && StableStringify(asyncapiSchemas[name]) === StableStringify(content)) {
+      names.set(id, name);
       return name;
     }
+    const label = key === locations.openapi ? 'OpenAPI' : fileName(key);
     local = name;
     for (let i = 1; hasOwn(asyncapiSchemas, local) || hasOwn(imported, local); i++) {
-      local = i === 1 ? `${name} (OpenAPI)` : `${name} (OpenAPI ${i})`;
+      local = i === 1 ? `${name} (${label})` : `${name} (${label} ${i})`;
     }
-    names.set(name, local);
-    imported[local] = null; // Reserves the name, the schema may reference itself
-    imported[local] = rewriteRefs(openapiSchemas[name], (ref) => fromOpenAPI(ref, uri, []));
+    names.set(id, local);
+    imported[local] = null;
+    imported[local] = rewriteRefs(content, (ref) => resolveRef(ref, key, []));
     return local;
   };
 
-  // Maps a reference whose fragment is relative to the OpenAPI document, `uri` being the OpenAPI document URI
-  // used by the AsyncAPI document. `stack` holds the inlined fragments, to detect circular chains.
-  const fromOpenAPI = (ref: RefObject, uri: string, stack: string[]): unknown => {
-    const { uri: refUri, fragment } = SplitRef(ref.$ref);
-    if (refUri !== '') return ref;
+  // `stack` holds the inlined targets, to stop circular chains. References of the AsyncAPI document itself
+  // (`stack` null) are kept as written when unresolved, the others are prefixed with their document URL.
+  const resolveRef = (ref: RefObject, base: string | undefined, stack: string[] | null): unknown => {
+    const { uri, fragment } = SplitRef(ref.$ref);
+    const key = uri === '' ? base : documentKey(uri, base, locations.openapi);
+    const unresolved = stack === null ? ref : { ...ref, $ref: `${key ?? uri}${fragment}` };
+    if (key === undefined || key === null || !documents.has(key)) return unresolved;
 
-    const [components, schemas, name, ...path] = PointerTokens(fragment);
-    if (components === 'components' && schemas === 'schemas' && name !== undefined && hasOwn(openapiSchemas, name)) {
-      return { ...ref, $ref: schemaPointer(importSchema(name, uri), path) };
-    }
+    const document = documents.get(key);
+    const tokens = fragment === '' || fragment === '#' ? [] : PointerTokens(fragment);
+    if (tokens.length === 0 && fragment.length > 1) return unresolved;
 
-    const unresolved = { ...ref, $ref: `${uri}${fragment}` };
-    if (stack.includes(fragment)) return unresolved;
+    const schema = schemaTarget(document, key, tokens);
+    if (schema) return { ...ref, $ref: schemaPointer(importSchema(key, tokens.slice(0, schema.length), schema.name), tokens.slice(schema.length)) };
+
+    const id = `${key}${fragment}`;
+    if (stack?.includes(id)) return unresolved;
     try {
-      const target = ResolvePointer(fragment, openapi);
-      return rewriteRefs(target, (nested) => fromOpenAPI(nested, uri, [...stack, fragment]));
+      const target = ResolvePointer(fragment, document as object);
+      return rewriteRefs(target, (nested) => resolveRef(nested, key, [...stack ?? [], id]));
     } catch (error) {
       if (IsBrokenRefError(error)) return unresolved;
       throw error;
     }
   };
 
-  const resolved = rewriteRefs(asyncapi, (ref) => {
-    const { uri, fragment } = SplitRef(ref.$ref);
-    if (!TargetsOpenAPI(uri, locations)) return ref;
-    return fromOpenAPI({ ...ref, $ref: fragment }, uri, []);
-  }) as AsyncAPIObject;
-
+  const resolved = rewriteRefs(asyncapi, (ref) => (IsExternalRef(ref.$ref) ? resolveRef(ref, locations.asyncapi, null) : ref)) as AsyncAPIObject;
   if (Object.keys(imported).length === 0) return resolved;
   return {
     ...resolved,

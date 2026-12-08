@@ -36,6 +36,7 @@ The goal of this project is to provide a simple and easy-to-use tool, with minim
   - [Channels, operations \& messages](#channels-operations--messages)
   - [Message direction](#message-direction)
   - [Schemas of both documents](#schemas-of-both-documents)
+  - [External references](#external-references)
 - [Contributing](#contributing)
   - [Installation](#installation)
   - [Running the Application](#running-the-application)
@@ -140,6 +141,7 @@ You can configure the Rocket Doc component using the following options, either a
 | `asyncApiUrl`                | `async-api-url`                 | `string`                 | The URL of an AsyncAPI 3 specification file, rendered alongside the OpenAPI one (or alone). See [AsyncAPI support map](#asyncapi-support-map). |
 | `specRequiredSecurity`       | `spec-required-security`        | OpenAPI `SecurityScheme` | The security scheme required to access the specifications (OpenAPI and AsyncAPI, a single set of credentials is asked for both). It matches the OpenAPI specification for a security scheme. |
 | `specRequiredSecurityScopes` | `spec-required-security-scopes` | `string[]`               | The scopes required for the security scheme.                                                                                           |
+| `externalRefAllowedHosts`    | `external-ref-allowed-hosts`    | `string[]`               | Hosts the [external references](#external-references) of the AsyncAPI document may be fetched from, besides the origins of the spec URLs. Comma separated as an attribute. |
 | `showFileImport`             | `show-file-import`              | `boolean`                | A boolean flag to show or hide the file import option in the UI.                                                                       |
 | `extensions`                 | `extensions`                    | `Extensions`             | An object containing extensions to customize the behavior of the documentation.                                                        |
 
@@ -357,7 +359,7 @@ AsyncAPI file together to view both side by side.
 | `components.schemas`           | Full    | Listed in the "Schemas" sidebar section, see [Schemas of both documents](#schemas-of-both-documents) |
 | `components.securitySchemes`   | Full    | Every AsyncAPI scheme type is described, nothing is executed                |
 | `bindings` / `traits`          | None    | Ignored                                                                     |
-| `$ref`                         | Full    | Local references, and external ones to the OpenAPI document, see [Schemas of both documents](#schemas-of-both-documents). Broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
+| `$ref`                         | Full    | Local and [external references](#external-references), broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
 
 ## Channels, operations & messages
 
@@ -407,18 +409,19 @@ AsyncAPI.
 
 Each schema page lists the REST operations and AsyncAPI messages using it, directly or through other schemas.
 
-The AsyncAPI document can reference the OpenAPI schemas instead of copying them, with an external reference to the
-OpenAPI document, eg. `{"$ref": "doc.json#/components/schemas/Pet"}`:
+## External references
 
-- the reference targets the OpenAPI document when its URI, resolved against the AsyncAPI document URL, is the OpenAPI
-  document URL (queries ignored): `doc.json` from `/v1/asyncapi.json` targets `/v1/doc.json?filter=1`. For imported
-  files, the URI must name the OpenAPI file,
-- its fragment is resolved against the OpenAPI document loaded alongside, nothing is fetched,
-- a reference to another document is rendered as a broken reference,
-- the schema is listed once, as the OpenAPI one, its page lists the AsyncAPI messages using it too,
-- payloads, examples, schema pages, "used by" lists and search use it like a local schema,
-- an AsyncAPI schema of the same name with another content keeps its name, the OpenAPI one is then `<name> (OpenAPI)`,
-- without OpenAPI document (AsyncAPI alone, or imported alone), it is rendered as a broken reference naming the schema.
+External references of the AsyncAPI document (`{"$ref": "doc.json#/components/schemas/Pet"}`, `common.json#/$defs/Error`,
+`https://schemas.example.com/pet.json`) are resolved against the URL of the document containing them:
+
+- a reference to the OpenAPI document loaded alongside (same URL, queries ignored; same file name for imported files)
+  uses it, it is never fetched again,
+- other documents are fetched once each, with the credentials of `specRequiredSecurity`, from the origins of the spec
+  URLs and the hosts of `externalRefAllowedHosts` only; references inside them are resolved the same way,
+- referenced schemas (`components.schemas.<name>`, `$defs.<name>`, `definitions.<name>`, or a whole JSON schema file
+  named after it) are listed in the "Schemas" section like local ones. The OpenAPI ones are listed once with both
+  usages; a name already declared with another content gets a suffix: `Pet (OpenAPI)`, `Error (common.json)`,
+- documents that cannot be fetched are reported above the documentation, their references render as broken references.
 
 # Contributing
 

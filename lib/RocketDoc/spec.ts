@@ -32,7 +32,6 @@ export function useSpecUrlWithSecurity(
 
   const fetchSpec = useCallback(async (specUrl: string): Promise<ParsedSpec> => {
     const url = specUrl.startsWith('http://') || specUrl.startsWith('https://') ? new URL(specUrl) : new URL(specUrl, window.location.origin)
-    // Recorded before the credentials are added, references between documents are resolved against it
     const location = url.toString()
     Object.entries(authInfos.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value))
     const headers = new Headers()

@@ -8,9 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
   ### Features
 
-  - AsyncAPI external references to the OpenAPI document (`doc.json#/components/schemas/Pet`, resolved against the
-    AsyncAPI document URL, or naming the imported OpenAPI file) are resolved against the OpenAPI document loaded
-    alongside: the schema is listed once, and lists the AsyncAPI messages using it
+  - AsyncAPI external references are resolved: the OpenAPI document loaded alongside is reused (its schemas listed
+    once, with the AsyncAPI messages using them), other documents are fetched once each with the spec credentials,
+    from the spec origins and the new `externalRefAllowedHosts` / `external-ref-allowed-hosts` hosts only
 
   ### Fixed
 
