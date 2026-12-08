@@ -407,10 +407,14 @@ AsyncAPI.
 
 Each schema page lists the REST operations and AsyncAPI messages using it, directly or through other schemas.
 
-The AsyncAPI document can reference the OpenAPI schemas instead of copying them, with an external reference whose URI
-part is not empty, eg. `{"$ref": "doc.json#/components/schemas/Pet"}`:
+The AsyncAPI document can reference the OpenAPI schemas instead of copying them, with an external reference to the
+OpenAPI document, eg. `{"$ref": "doc.json#/components/schemas/Pet"}`:
 
+- the reference targets the OpenAPI document when its URI, resolved against the AsyncAPI document URL, is the OpenAPI
+  document URL (queries ignored): `doc.json` from `/v1/asyncapi.json` targets `/v1/doc.json?filter=1`. For imported
+  files, the URI must name the OpenAPI file,
 - its fragment is resolved against the OpenAPI document loaded alongside, nothing is fetched,
+- a reference to another document is rendered as a broken reference,
 - the schema is listed once, as the OpenAPI one, its page lists the AsyncAPI messages using it too,
 - payloads, examples, schema pages, "used by" lists and search use it like a local schema,
 - an AsyncAPI schema of the same name with another content keeps its name, the OpenAPI one is then `<name> (OpenAPI)`,

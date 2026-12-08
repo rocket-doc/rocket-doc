@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ExtractChannels, FindMessage, SearchAsyncAPI } from './asyncapi';
 import { AsyncAPIObject } from './asyncapi_types';
 import { GenerateExampleStringForSchema } from './example';
-import { IsExternalRef, ResolveExternalRefs, SplitRef } from './external_refs';
+import { DocumentLocations, IsExternalRef, ResolveExternalRefs, SplitRef, TargetsOpenAPI } from './external_refs';
 import { Language } from './language';
 import { GetRef, IsBrokenRefError, TryGetRef } from './ref';
 import { FindSchema, MergeSchemas, SchemaUsages } from './schemas';
@@ -87,7 +87,13 @@ const asyncapi = {
   },
 } as unknown as AsyncAPIObject;
 
-const resolved = ResolveExternalRefs(asyncapi, openapi)!;
+// Both documents fetched side by side, as `doc.json` and `asyncapi.json`
+const locations: DocumentLocations = {
+  openapi: 'https://api.example.com/v1/doc.json?enum_varnames=1',
+  asyncapi: 'https://api.example.com/v1/asyncapi.json',
+};
+
+const resolved = ResolveExternalRefs(asyncapi, openapi, locations)!;
 
 function petPayloadData(spec: AsyncAPIObject): SchemaObject {
   const payload = FindMessage(spec, 'pets', 'petUpdated')!.message.payload as SchemaObject;
@@ -164,9 +170,9 @@ describe('ResolveExternalRefs', () => {
   });
 
   it('returns the document as is when there is nothing to resolve', () => {
-    expect(ResolveExternalRefs(asyncapi, null)).toBe(asyncapi);
-    expect(ResolveExternalRefs(null, openapi)).toBeNull();
-    expect(ResolveExternalRefs(resolved, openapi)).toBe(resolved);
+    expect(ResolveExternalRefs(asyncapi, null, locations)).toBe(asyncapi);
+    expect(ResolveExternalRefs(null, openapi, locations)).toBeNull();
+    expect(ResolveExternalRefs(resolved, openapi, locations)).toBe(resolved);
   });
 
   it('imports a schema under another name when the AsyncAPI document declares a different one', () => {
@@ -174,7 +180,7 @@ describe('ResolveExternalRefs', () => {
       ...asyncapi,
       components: { ...asyncapi.components, schemas: { ...asyncapi.components!.schemas, 'pet.Owner': { type: 'string' } } },
     } as AsyncAPIObject;
-    const result = ResolveExternalRefs(spec, openapi)!;
+    const result = ResolveExternalRefs(spec, openapi, locations)!;
     const pet = result.components!.schemas!['pet.Pet'] as SchemaObject;
     expect(pet.properties!.owner).toEqual({ $ref: '#/components/schemas/pet.Owner (OpenAPI)' });
     expect(result.components!.schemas!['pet.Owner']).toEqual({ type: 'string' });
@@ -194,7 +200,7 @@ describe('ResolveExternalRefs', () => {
         },
       },
     } as unknown as AsyncAPIObject;
-    const schemas = ResolveExternalRefs(spec, openapi)!.components!.schemas!;
+    const schemas = ResolveExternalRefs(spec, openapi, locations)!.components!.schemas!;
     expect(schemas.Param).toEqual({ name: 'id', in: 'path', schema: { $ref: '#/components/schemas/pet.Status' } });
     expect(schemas.Name).toEqual({ $ref: '#/components/schemas/pet.Pet/properties/name' });
     expect(GetRef(schemas.Name, { components: { schemas } })[0]).toEqual({ type: 'string', example: 'Rex' });
@@ -209,9 +215,59 @@ describe('ResolveExternalRefs', () => {
       info: { title: 'events', version: '1' },
       components: { schemas: { Flag: { $ref: 'doc.json#/components/schemas/a~1b~0c' } } },
     } as unknown as AsyncAPIObject;
-    const result = ResolveExternalRefs(spec, rest)!;
+    const result = ResolveExternalRefs(spec, rest, locations)!;
     expect(result.components!.schemas!.Flag).toEqual({ $ref: '#/components/schemas/a~1b~0c' });
     expect(GetRef(result.components!.schemas!.Flag, result)[0]).toEqual({ type: 'boolean' });
+  });
+});
+
+describe('TargetsOpenAPI', () => {
+  it('resolves the URI against the AsyncAPI document URL, queries ignored', () => {
+    expect(TargetsOpenAPI('doc.json', locations)).toBe(true);
+    expect(TargetsOpenAPI('./doc.json?enum_varnames=1', locations)).toBe(true);
+    expect(TargetsOpenAPI('/v1/doc.json', locations)).toBe(true);
+    expect(TargetsOpenAPI('https://api.example.com/v1/doc.json', locations)).toBe(true);
+  });
+
+  it('rejects the URIs of other documents', () => {
+    expect(TargetsOpenAPI('', locations)).toBe(false);
+    expect(TargetsOpenAPI('common.json', locations)).toBe(false);
+    expect(TargetsOpenAPI('../doc.json', locations)).toBe(false);
+    expect(TargetsOpenAPI('https://other.example.com/v1/doc.json', locations)).toBe(false);
+    expect(TargetsOpenAPI('doc.json', { asyncapi: locations.asyncapi })).toBe(false);
+    expect(TargetsOpenAPI('doc.json', {})).toBe(false);
+  });
+
+  it('compares file names when the documents are not both fetched, eg. imported files', () => {
+    expect(TargetsOpenAPI('doc.json', { openapi: 'doc.json', asyncapi: 'asyncapi.json' })).toBe(true);
+    expect(TargetsOpenAPI('./schemas/doc.json', { openapi: 'doc.json' })).toBe(true);
+    expect(TargetsOpenAPI('openapi.json', { openapi: 'doc.json', asyncapi: 'asyncapi.json' })).toBe(false);
+  });
+});
+
+describe('external references to another document', () => {
+  it('are kept, and rendered as broken references', () => {
+    const elsewhere = { openapi: 'https://api.example.com/v1/openapi.json', asyncapi: locations.asyncapi };
+    const result = ResolveExternalRefs(asyncapi, openapi, elsewhere)!;
+    expect(petPayloadData(result)).toEqual({ $ref: 'doc.json#/components/schemas/pet.Pet' });
+    expect(Object.keys(result.components!.schemas!)).toEqual(['Ack', 'ServiceError']);
+    expect(ParseType(petPayloadData(result), result)).toMatchObject({ rootType: BrokenRefType });
+  });
+
+  it('only resolves the references targeting the OpenAPI document', () => {
+    const spec = {
+      asyncapi: '3.1.0',
+      info: { title: 'events', version: '1' },
+      components: {
+        schemas: {
+          Pet: { $ref: 'doc.json#/components/schemas/pet.Pet' },
+          Error: { $ref: 'common.json#/components/schemas/ServiceError' },
+        },
+      },
+    } as unknown as AsyncAPIObject;
+    const schemas = ResolveExternalRefs(spec, openapi, locations)!.components!.schemas!;
+    expect(schemas.Pet).toEqual({ $ref: '#/components/schemas/pet.Pet' });
+    expect(schemas.Error).toEqual({ $ref: 'common.json#/components/schemas/ServiceError' });
   });
 });
 

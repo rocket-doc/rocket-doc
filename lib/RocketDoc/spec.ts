@@ -32,6 +32,8 @@ export function useSpecUrlWithSecurity(
 
   const fetchSpec = useCallback(async (specUrl: string): Promise<ParsedSpec> => {
     const url = specUrl.startsWith('http://') || specUrl.startsWith('https://') ? new URL(specUrl) : new URL(specUrl, window.location.origin)
+    // Recorded before the credentials are added, references between documents are resolved against it
+    const location = url.toString()
     Object.entries(authInfos.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value))
     const headers = new Headers()
     Object.entries(authInfos.headers ?? {}).forEach(([key, value]) => headers.set(key, value))
@@ -39,7 +41,7 @@ export function useSpecUrlWithSecurity(
     try {
       const response = await fetch(url.toString(), { headers, method: "GET" })
       if (!response.ok) throw new Error(`unexpected status ${response.status}`)
-      return ParseSpecDocument(await response.text(), response.headers.get("content-type") ?? specUrl)
+      return { ...ParseSpecDocument(await response.text(), response.headers.get("content-type") ?? specUrl), location }
     } catch (e) {
       // The failing document is named, as two documents may be loaded
       throw new Error(`${specUrl}: ${e instanceof Error ? e.message : e}`)
