@@ -409,18 +409,22 @@ describe('ExternalRefAllowList', () => {
 describe('ExternalDocumentFetcher', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('sends the spec credentials, only to the allowed origins', async () => {
+  it('sends the spec credentials to the spec origins only', async () => {
     const fetchMock = vi.fn(async () => new Response('{"type":"string"}', { headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
     const fetchDocument = ExternalDocumentFetcher(
       { headers: { 'X-ApiKey': 'secret' }, query: { token: 't' } },
+      ExternalRefAllowList([locations.asyncapi!], ['schemas.example.org']),
       ExternalRefAllowList([locations.asyncapi!]),
     );
 
     expect(await fetchDocument(new URL('https://api.example.com/v1/common.json'))).toEqual({ type: 'string' });
-    expect(fetchMock).toHaveBeenCalledWith('https://api.example.com/v1/common.json?token=t', { headers: { 'X-ApiKey': 'secret' }, method: 'GET' });
+    expect(fetchMock).toHaveBeenLastCalledWith('https://api.example.com/v1/common.json?token=t', { headers: { 'X-ApiKey': 'secret' }, method: 'GET' });
+
+    expect(await fetchDocument(new URL('https://schemas.example.org/pet.json'))).toEqual({ type: 'string' });
+    expect(fetchMock).toHaveBeenLastCalledWith('https://schemas.example.org/pet.json', { headers: {}, method: 'GET' });
 
     await expect(fetchDocument(new URL('https://evil.example.com/common.json'))).rejects.toThrow('host not allowed');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

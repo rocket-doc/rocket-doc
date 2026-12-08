@@ -79,8 +79,10 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
     if (!asyncSpec) return;
 
     let cancelled = false;
-    const isAllowed = ExternalRefAllowList(specUrls.filter((url): url is string => !!url), allowedHosts?.split(","), window.location.href);
-    FetchExternalDocuments(asyncSpec, locations, ExternalDocumentFetcher(authInfos, isAllowed), isAllowed).then(({ documents, errors }) => {
+    const urls = specUrls.filter((url): url is string => !!url);
+    const isAllowed = ExternalRefAllowList(urls, allowedHosts?.split(","), window.location.href);
+    const fetchDocument = ExternalDocumentFetcher(authInfos, isAllowed, ExternalRefAllowList(urls, [], window.location.href));
+    FetchExternalDocuments(asyncSpec, locations, fetchDocument, isAllowed).then(({ documents, errors }) => {
       if (!cancelled) setExternal({ documents, error: errors.length ? `Could not load the referenced documents ${errors.join(", ")}` : "" });
     });
     return () => { cancelled = true };

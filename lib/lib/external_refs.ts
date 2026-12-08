@@ -116,12 +116,18 @@ export function ExternalRefAllowList(specUrls: string[], allowedHosts: string[] 
   return (url) => /^https?:$/.test(url.protocol) && (origins.has(url.origin) || hosts.has(url.host) || hosts.has(url.origin));
 }
 
-export function ExternalDocumentFetcher(auth: AuthInformations, isAllowed: (url: URL) => boolean): FetchDocument {
+// The credentials are only sent to the origins of the spec URLs, not to the other allowed hosts
+export function ExternalDocumentFetcher(
+  auth: AuthInformations,
+  isAllowed: (url: URL) => boolean,
+  isSpecOrigin: (url: URL) => boolean,
+): FetchDocument {
   return async (target) => {
     if (!isAllowed(target)) throw new Error('host not allowed');
+    const credentials = isSpecOrigin(target) ? auth : {};
     const url = new URL(target);
-    Object.entries(auth.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value));
-    const response = await fetch(url.toString(), { headers: auth.headers ?? {}, method: 'GET' });
+    Object.entries(credentials.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value));
+    const response = await fetch(url.toString(), { headers: credentials.headers ?? {}, method: 'GET' });
     if (!response.ok) throw new Error(`unexpected status ${response.status}`);
     return ParseSpecContent(await response.text(), response.headers.get('content-type') ?? target.pathname);
   };

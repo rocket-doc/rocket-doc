@@ -141,7 +141,7 @@ You can configure the Rocket Doc component using the following options, either a
 | `asyncApiUrl`                | `async-api-url`                 | `string`                 | The URL of an AsyncAPI 3 specification file, rendered alongside the OpenAPI one (or alone). See [AsyncAPI support map](#asyncapi-support-map). |
 | `specRequiredSecurity`       | `spec-required-security`        | OpenAPI `SecurityScheme` | The security scheme required to access the specifications (OpenAPI and AsyncAPI, a single set of credentials is asked for both). It matches the OpenAPI specification for a security scheme. |
 | `specRequiredSecurityScopes` | `spec-required-security-scopes` | `string[]`               | The scopes required for the security scheme.                                                                                           |
-| `externalRefAllowedHosts`    | `external-ref-allowed-hosts`    | `string[]`               | Hosts the [external references](#external-references) of the AsyncAPI document may be fetched from, besides the origins of the spec URLs. Comma separated as an attribute. |
+| `externalRefAllowedHosts`    | `external-ref-allowed-hosts`    | `string[]`               | Hosts the [external references](#external-references) of the AsyncAPI document may be fetched from (without credentials), besides the origins of the spec URLs. Comma separated as an attribute. |
 | `showFileImport`             | `show-file-import`              | `boolean`                | A boolean flag to show or hide the file import option in the UI.                                                                       |
 | `extensions`                 | `extensions`                    | `Extensions`             | An object containing extensions to customize the behavior of the documentation.                                                        |
 
@@ -416,8 +416,9 @@ External references of the AsyncAPI document (`{"$ref": "doc.json#/components/sc
 
 - a reference to the OpenAPI document loaded alongside (same URL, queries ignored; same file name for imported files)
   uses it, it is never fetched again,
-- other documents are fetched once each, with the credentials of `specRequiredSecurity`, from the origins of the spec
-  URLs and the hosts of `externalRefAllowedHosts` only; references inside them are resolved the same way,
+- other documents are fetched once each, from the origins of the spec URLs (with the credentials of
+  `specRequiredSecurity`) and the hosts of `externalRefAllowedHosts` (without credentials) only; references inside
+  them are resolved the same way,
 - referenced schemas (`components.schemas.<name>`, `$defs.<name>`, `definitions.<name>`, or a whole JSON schema file
   named after it) are listed in the "Schemas" section like local ones. The OpenAPI ones are listed once with both
   usages; a name already declared with another content gets a suffix: `Pet (OpenAPI)`, `Error (common.json)`,

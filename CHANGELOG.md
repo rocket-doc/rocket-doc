@@ -9,8 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   ### Features
 
   - AsyncAPI external references are resolved: the OpenAPI document loaded alongside is reused (its schemas listed
-    once, with the AsyncAPI messages using them), other documents are fetched once each with the spec credentials,
-    from the spec origins and the new `externalRefAllowedHosts` / `external-ref-allowed-hosts` hosts only
+    once, with the AsyncAPI messages using them), other documents are fetched once each from the spec origins (with
+    the spec credentials) and the new `externalRefAllowedHosts` / `external-ref-allowed-hosts` hosts (without) only
   - Message directions are named after the AsyncAPI actions (`SEND` / `RECEIVE`, "Sent by server" / "Received by
     server"), channel and message pages are laid out like the operation pages, with a "Connection" tab
 
