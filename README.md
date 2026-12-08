@@ -393,6 +393,9 @@ Badges show the AsyncAPI action of the documented server, the tooltip explains i
 A message used by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
 The sidebar only shows the icons, with a legend under the section title ("Received by server" / "Sent by server").
 
+Channel and message pages are laid out like the operation pages: the description, parameters, headers and message
+body in a first tab, the servers and an example message in a "Connection" tab.
+
 ## Schemas of both documents
 
 The `components.schemas` of both documents are listed in the "Schemas" sidebar section. Each document keeps its own

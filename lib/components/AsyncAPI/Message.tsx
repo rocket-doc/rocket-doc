@@ -1,4 +1,4 @@
-import { DirectionBadges, DirectionIcon } from "@/components/AsyncAPI/Direction";
+import { DirectionBadges } from "@/components/AsyncAPI/Direction";
 import { ChannelParameters } from "@/components/AsyncAPI/ChannelParameters";
 import { AsyncServers } from "@/components/AsyncAPI/Servers";
 import { BrokenRefText } from "@/components/BrokenRefText";
@@ -13,7 +13,6 @@ import {
   AsyncMessageEntry,
   ChannelRoute,
   ChannelServers,
-  Directions,
   FindChannel,
   MessageRoute,
   MessageSchema,
@@ -26,13 +25,13 @@ import { useMessageFromRouter } from "@/lib/hooks/router";
 import { Language } from "@/lib/language";
 import { MediaTypeToLanguage } from "@/lib/media_type";
 import { ResolveRef } from "@/lib/ref";
-import { Alert, Tag, Typography } from "antd";
+import { Alert, Tabs, Tag, Typography } from "antd";
 import { stringify as stringifyYAML } from 'yaml';
 import { useContext, useMemo } from "react";
 import { Link } from "react-router-dom";
 
-// Message page: everything a client needs to exchange the message, the servers & security of its channel
-// and an example payload (which a future websocket "Try it" could reuse)
+// Message page, laid out like the operation pages: the message in the first tab, the servers and an example in the
+// "Connection" tab, which a future websocket "Try it" could extend
 export function Message() {
   const { asyncSpec } = useContext(SpecContext);
   const entry = useMessageFromRouter();
@@ -69,7 +68,7 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
   const hasParameters = Object.keys(channel?.channel.parameters ?? {}).length > 0;
 
   return (
-    <div className="m-2 max-w-5xl flex flex-col gap-3">
+    <div className="m-2 max-w-5xl">
       <PageHeader
         badge={<DirectionBadges actions={entry.actions} className="!text-sm" />}
         title={entry.name}
@@ -84,75 +83,80 @@ function MessageDetails({ entry, spec }: MessageDetailsProps) {
             Channel <Link to={ChannelRoute(entry.channelId)} className="rd-link">{channel?.title ?? entry.channelId}</Link>
             {channel?.address && <Typography.Text code className="ml-1">{channel.address}</Typography.Text>}
           </span>
-          <Typography.Text code copyable={{ text: entry.key }} className="text-xs">{entry.key}</Typography.Text>
-          {contentType && <Tag className="m-0">{contentType}</Tag>}
+          {entry.operations.map(({ id }) => <Typography.Text key={id} code copyable className="text-xs">{id}</Typography.Text>)}
           {tags.map(({ value, error }, i) => error
             ? <BrokenRefText key={i} error={error} />
             : <Tag key={value.name} className="m-0">{value.name}</Tag>)}
           <ExternalDocsLink docs={message.externalDocs} spec={spec} className="text-xs" />
         </>}
       />
+      <Tabs
+        items={[
+          {
+            key: "description",
+            label: "Description",
+            children: <>
+              {message.description && <>
+                <h2 className="text-2xl">Description</h2>
+                <MarkdownWithUrl className="m-2 mr-0">{message.description}</MarkdownWithUrl>
+              </>}
 
-      {entry.actions.length > 0 && <Alert
-        type="info"
-        showIcon
-        icon={<DirectionIcon action={entry.actions[0]} size={20} />}
-        message={entry.actions.map((action) => `${Directions[action].description}.`).join(" ")}
-        description={entry.operations.length > 0 && <span className="text-xs">
-          Operations: {entry.operations.map(({ id }) => <Typography.Text key={id} code className="text-xs">{id}</Typography.Text>)}
-        </span>}
-      />}
+              {hasParameters && channel && <>
+                <h2 className="text-2xl">Parameters</h2>
+                <SectionBoundary resetKey={entry.id}><ChannelParameters spec={spec} channel={channel.channel} /></SectionBoundary>
+              </>}
 
-      {message.description && <MarkdownWithUrl>{message.description}</MarkdownWithUrl>}
+              {(headers.schema || headers.unsupportedFormat) && <>
+                <h2 className="text-2xl">Headers</h2>
+                <SectionBoundary resetKey={entry.id}><MessageSchemaView spec={spec} value={headers} /></SectionBoundary>
+              </>}
 
-      {hasParameters && channel && <div>
-        <h2 className="text-xl">Channel parameters</h2>
-        <SectionBoundary><ChannelParameters spec={spec} channel={channel.channel} /></SectionBoundary>
-      </div>}
+              <h2 className="text-2xl">Message body</h2>
+              <SectionBoundary resetKey={entry.id}>
+                {contentType
+                  ? <Tabs items={[{ key: contentType, label: contentType, children: <MessageSchemaView spec={spec} value={payload} /> }]} />
+                  : <MessageSchemaView spec={spec} value={payload} />}
+              </SectionBoundary>
 
-      {correlationId && <div>
-        <h2 className="text-xl">Correlation ID</h2>
-        {correlationId.error
-          ? <BrokenRefText error={correlationId.error} />
-          : <>
-            <Typography.Text code copyable>{correlationId.value.location}</Typography.Text>
-            {correlationId.value.description && <MarkdownWithUrl className="text-sm opacity-80">{correlationId.value.description}</MarkdownWithUrl>}
-          </>}
-      </div>}
+              {correlationId && <>
+                <h2 className="text-2xl">Correlation ID</h2>
+                {correlationId.error
+                  ? <BrokenRefText error={correlationId.error} />
+                  : <div className="m-2 mr-0">
+                    <Typography.Text code copyable>{correlationId.value.location}</Typography.Text>
+                    {correlationId.value.description && <MarkdownWithUrl className="text-sm opacity-80">{correlationId.value.description}</MarkdownWithUrl>}
+                  </div>}
+              </>}
 
-      {replies.length > 0 && <div>
-        <h2 className="text-xl">Replies</h2>
-        <ul className="list-disc pl-5">
-          {replies.map(({ id, messages }) => <li key={id}>
-            <Typography.Text code className="text-xs">{id}</Typography.Text> expects{" "}
-            {messages.map((reply, i) => <span key={reply.id} className="inline-flex items-center gap-1">
-              {i > 0 && ", "}
-              <DirectionBadges actions={reply.actions} short />
-              <Link to={MessageRoute(reply.channelId, reply.key)} className="font-mono rd-link">{reply.name}</Link>
-            </span>)}
-          </li>)}
-        </ul>
-      </div>}
-
-      {(headers.schema || headers.unsupportedFormat) && <div>
-        <h2 className="text-xl">Headers</h2>
-        <SectionBoundary><MessageSchemaView spec={spec} value={headers} /></SectionBoundary>
-      </div>}
-
-      <div>
-        <h2 className="text-xl">Payload</h2>
-        <SectionBoundary><MessageSchemaView spec={spec} value={payload} /></SectionBoundary>
-      </div>
-
-      {payload.schema && <div>
-        <h2 className="text-xl">Example</h2>
-        <SectionBoundary><MessageExample entry={entry} spec={spec} contentType={contentType} /></SectionBoundary>
-      </div>}
-
-      <div>
-        <h2 className="text-xl">Connection</h2>
-        <SectionBoundary><AsyncServers spec={spec} servers={servers} address={channel?.address} /></SectionBoundary>
-      </div>
+              {replies.length > 0 && <>
+                <h2 className="text-2xl">Replies</h2>
+                <ul className="list-disc pl-5">
+                  {replies.map(({ id, messages }) => <li key={id}>
+                    <Typography.Text code className="text-xs">{id}</Typography.Text> expects{" "}
+                    {messages.map((reply, i) => <span key={reply.id} className="inline-flex items-center gap-1">
+                      {i > 0 && ", "}
+                      <DirectionBadges actions={reply.actions} short />
+                      <Link to={MessageRoute(reply.channelId, reply.key)} className="font-mono rd-link">{reply.name}</Link>
+                    </span>)}
+                  </li>)}
+                </ul>
+              </>}
+            </>,
+          },
+          {
+            key: "connection",
+            label: "Connection",
+            children: <>
+              <h2 className="text-2xl">Servers</h2>
+              <SectionBoundary resetKey={entry.id}><AsyncServers spec={spec} servers={servers} address={channel?.address} /></SectionBoundary>
+              {payload.schema && <>
+                <h2 className="text-2xl">Example</h2>
+                <SectionBoundary resetKey={entry.id}><MessageExample entry={entry} spec={spec} contentType={contentType} /></SectionBoundary>
+              </>}
+            </>,
+          },
+        ]}
+      />
     </div>
   )
 }
