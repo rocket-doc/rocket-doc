@@ -301,14 +301,14 @@ export type DirectionInfo = {
 // `receive` means clients send the message to the API, `send` means the API sends it to clients.
 export const Directions: Record<AsyncAPIAction, DirectionInfo> = {
   receive: {
-    legend: 'Sent by client',
-    label: 'Client → API',
-    description: 'Sent by clients, received by the API (AsyncAPI "receive" operation, from the API point of view)',
+    legend: 'Received by server',
+    label: 'Receive',
+    description: 'AsyncAPI "receive" operation: clients send this message, the server receives it',
   },
   send: {
-    legend: 'Sent by API',
-    label: 'API → Client',
-    description: 'Sent by the API, received by clients (AsyncAPI "send" operation, from the API point of view)',
+    legend: 'Sent by server',
+    label: 'Send',
+    description: 'AsyncAPI "send" operation: the server sends this message, clients receive it',
   },
 };
 

@@ -383,18 +383,15 @@ Channels, messages and their operation ids are indexed by the sidebar filter and
 
 ## Message direction
 
-AsyncAPI 3 actions describe what the documented application does: a `receive` operation means the API receives the
-message, a `send` operation means the API sends it. As readers are usually clients of the API, the direction is shown
-from their side, with the AsyncAPI action in the tooltip:
+Badges show the AsyncAPI action of the documented server, the tooltip explains it from the client side:
 
-| Action    | Icon     | Badge          | Meaning                              |
-| --------- | -------- | -------------- | ------------------------------------ |
-| `receive` | Upload   | `Client → API` | Sent by clients, received by the API |
-| `send`    | Download | `API → Client` | Sent by the API, received by clients |
+| Action    | Icon     | Badge     | Meaning                                              |
+| --------- | -------- | --------- | ---------------------------------------------------- |
+| `receive` | Upload   | `RECEIVE` | Clients send the message, the server receives it     |
+| `send`    | Download | `SEND`    | The server sends the message, clients receive it     |
 
-A message exchanged by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
-The sidebar only shows the icons, like it only shows the HTTP methods text, a legend under the section title recalls
-their meaning ("Sent by client" / "Sent by API").
+A message used by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
+The sidebar only shows the icons, with a legend under the section title ("Received by server" / "Sent by server").
 
 ## Schemas of both documents
 
