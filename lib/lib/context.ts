@@ -9,7 +9,8 @@ export const SpecContext = createContext<{
   // OpenAPI document (REST)
   spec: OpenAPIObject | null;
   setSpec: (spec: OpenAPIObject | null) => void;
-  // AsyncAPI document (message driven APIs, eg. websockets)
+  // AsyncAPI document (message driven APIs, eg. websockets), its external references resolved against the
+  // OpenAPI document, see ResolveExternalRefs
   asyncSpec: AsyncAPIObject | null;
   setAsyncSpec: (spec: AsyncAPIObject | null) => void;
   // Replaces every loaded document with the given ones (at most one of each kind), eg. on file import

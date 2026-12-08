@@ -13,6 +13,7 @@ import '@/index.css';
 import { AppConfig, DefaultConfig, Extensions, UserConfig } from "@/lib/config";
 import { AsyncAPIObject } from "@/lib/asyncapi_types";
 import { ConfigContext, ExtensionsContext, ModalContext, SpecContext, UserConfigContext } from "@/lib/context";
+import { ResolveExternalRefs } from "@/lib/external_refs";
 import { useIsMobile } from "@/lib/hooks/media";
 import usePersistentState from "@/lib/hooks/persistant";
 import { specificationCredentialsDefaultSchemeName } from "@/lib/local_storage";
@@ -58,7 +59,9 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
     if (parsed.kind === "asyncapi") setAsyncSpec(parsed.spec);
     else setSpec(parsed.spec);
   }, []);
-  const schemas = useMemo(() => MergeSchemas(spec, asyncSpec), [spec, asyncSpec]);
+  // External references of the AsyncAPI document (`doc.json#/components/schemas/...`) target the OpenAPI document
+  const resolvedAsyncSpec = useMemo(() => ResolveExternalRefs(asyncSpec, spec), [asyncSpec, spec]);
+  const schemas = useMemo(() => MergeSchemas(spec, resolvedAsyncSpec), [spec, resolvedAsyncSpec]);
   const specUrls = useMemo(() => [specUrl, asyncApiUrl], [specUrl, asyncApiUrl]);
   const hasSpec = !!spec || !!asyncSpec;
 
@@ -123,7 +126,7 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
 
   return (
     <ModalContext.Provider value={{ isOpen: modalOpen, setIsOpen: setModalOpen }}>
-      <SpecContext.Provider value={{ spec, setSpec, asyncSpec, setAsyncSpec, replaceSpecs, schemas }}>
+      <SpecContext.Provider value={{ spec, setSpec, asyncSpec: resolvedAsyncSpec, setAsyncSpec, replaceSpecs, schemas }}>
         <UserConfigContext.Provider value={{ config: userConfig, setConfig: setUserConfig }}>
           <ConfigContext.Provider value={appConfig}>
             <ExtensionsContext.Provider value={extensions ?? {}}>

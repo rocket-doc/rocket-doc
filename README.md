@@ -357,7 +357,7 @@ AsyncAPI file together to view both side by side.
 | `components.schemas`           | Full    | Listed in the "Schemas" sidebar section, see [Schemas of both documents](#schemas-of-both-documents) |
 | `components.securitySchemes`   | Full    | Every AsyncAPI scheme type is described, nothing is executed                |
 | `bindings` / `traits`          | None    | Ignored                                                                     |
-| `$ref`                         | Full    | Local references, broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
+| `$ref`                         | Full    | Local references, and external ones to the OpenAPI document, see [Schemas of both documents](#schemas-of-both-documents). Broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
 
 ## Channels, operations & messages
 
@@ -406,6 +406,15 @@ AsyncAPI.
   section (`REST`, `WebSocket`...).
 
 Each schema page lists the REST operations and AsyncAPI messages using it, directly or through other schemas.
+
+The AsyncAPI document can reference the OpenAPI schemas instead of copying them, with an external reference whose URI
+part is not empty, eg. `{"$ref": "doc.json#/components/schemas/Pet"}`:
+
+- its fragment is resolved against the OpenAPI document loaded alongside, nothing is fetched,
+- the schema is listed once, as the OpenAPI one, its page lists the AsyncAPI messages using it too,
+- payloads, examples, schema pages, "used by" lists and search use it like a local schema,
+- an AsyncAPI schema of the same name with another content keeps its name, the OpenAPI one is then `<name> (OpenAPI)`,
+- without OpenAPI document (AsyncAPI alone, or imported alone), it is rendered as a broken reference naming the schema.
 
 # Contributing
 

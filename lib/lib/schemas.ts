@@ -3,6 +3,7 @@ import { AsyncMessageEntry, ExtractChannels } from './asyncapi';
 import { AsyncAPIObject } from './asyncapi_types';
 import { ExtractOperations, ExtractWebhooks, FlattenOperations, Operation } from './operations';
 import { IncludesInsensitive, SanitizeFilter } from './filter';
+import { StableStringify } from './json';
 import { PointerTokens, TryGetRef } from './ref';
 import { SpecDocument } from './spec_parsing';
 
@@ -40,18 +41,6 @@ export function SchemaRoute({ name, source }: Pick<SchemaEntry, 'name' | 'source
 // FindSchema returns the schema of a document by name, a shared schema is found from both documents routes
 export function FindSchema(entries: SchemaEntry[], source: SchemaSource, name: string): SchemaEntry | null {
   return entries.find((entry) => entry.name === name && entry.sources.includes(source)) ?? null;
-}
-
-// Stable JSON serialization: object keys are sorted so that key order does not matter
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  if (typeof value === 'object' && value !== null) {
-    return `{${Object.keys(value).sort()
-      .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
-      .map((key) => `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
 }
 
 // Name of the schema targeted by a reference to `#/components/schemas/<name>[/...]`
@@ -97,7 +86,7 @@ export function SharedSchemaNames(openapi: OpenAPIObject, asyncapi: AsyncAPIObje
   const shared = new Set(
     Object.keys(asyncapiSchemas).filter((name) =>
       Object.prototype.hasOwnProperty.call(openapiSchemas, name)
-      && stableStringify(openapiSchemas[name]) === stableStringify(asyncapiSchemas[name]))
+      && StableStringify(openapiSchemas[name]) === StableStringify(asyncapiSchemas[name]))
   );
   const references = new Map([...shared].map((name) => [name, directSchemaRefs(asyncapiSchemas[name])]));
 

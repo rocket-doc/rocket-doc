@@ -4,7 +4,7 @@ import { AsyncAPIObject } from './asyncapi_types';
 import { IsYamlMediaType } from './media_type';
 
 // A document Rocket Doc can render: OpenAPI (REST) or AsyncAPI (message driven APIs).
-// Both are JSON documents in which local `$ref` are resolved.
+// Both are JSON documents in which local `$ref` are resolved, the AsyncAPI external ones target the OpenAPI document.
 export type SpecDocument = OpenAPIObject | AsyncAPIObject;
 
 export type ParsedSpec =

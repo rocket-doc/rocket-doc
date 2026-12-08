@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+  ### Features
+
+  - AsyncAPI external references to the OpenAPI document (`doc.json#/components/schemas/Pet`) are resolved against the
+    OpenAPI document loaded alongside: the schema is listed once, and lists the AsyncAPI messages using it
+
   ### Fixed
 
 ## [1.2.1] - 2026-12-07
