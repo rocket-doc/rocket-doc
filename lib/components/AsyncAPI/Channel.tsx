@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { AsyncMessageEntry, ChannelServers, MessageRoute } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import { useChannelFromRouter } from "@/lib/hooks/router";
-import { Table, Tabs, Tag, Typography } from "antd";
+import { Table, Tabs, Typography } from "antd";
 import { useContext, useMemo } from "react";
 import { Link } from "react-router-dom";
 
@@ -29,8 +29,9 @@ export function Channel() {
   return (
     <div className="m-2 max-w-5xl">
       <PageHeader
-        badge={<Tag color="cyan" className="m-0">Channel</Tag>}
+        badge={<span className="rd-channel-badge rd-method-badge !text-sm">Channel</span>}
         title={entry.title}
+        monoTitle
         summary={channel.summary}
         meta={<>
           {entry.address && <Typography.Text code copyable className="font-mono">{entry.address}</Typography.Text>}

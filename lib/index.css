@@ -16,6 +16,7 @@
   /* Message directions, distinct from the HTTP methods colors */
   --color-direction-receive: #0891b2;
   --color-direction-send: #d97706;
+  --color-channel: #64748b;
 
   /* Sidebar surfaces, overridden in dark mode */
   --rd-sidebar-bg: #111827;
@@ -126,6 +127,9 @@ body.dark {
 }
 .rd-direction-send {
   color: var(--color-direction-send);
+}
+.rd-channel-badge {
+  color: var(--color-channel);
 }
 /* Text only badge: no border nor background */
 .rd-method-badge.rd-badge-plain {
