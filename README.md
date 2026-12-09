@@ -422,7 +422,9 @@ External references of the AsyncAPI document (`{"$ref": "doc.json#/components/sc
 - referenced schemas (`components.schemas.<name>`, `$defs.<name>`, `definitions.<name>`, or a whole JSON schema file
   named after it) are listed in the "Schemas" section like local ones. The OpenAPI ones are listed once with both
   usages; a name already declared with another content gets a suffix: `Pet (OpenAPI)`, `Error (common.json)`,
-- documents that cannot be fetched are reported above the documentation, their references render as broken references.
+- documents that cannot be fetched (hosts not allowed, failed requests, responses which are not JSON or YAML documents)
+  are reported above the documentation, their references render as broken references. Pages wait for the fetched
+  documents before rendering.
 
 # Contributing
 

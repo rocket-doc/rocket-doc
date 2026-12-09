@@ -30,8 +30,6 @@ import { stringify as stringifyYAML } from 'yaml';
 import { useContext, useMemo } from "react";
 import { Link } from "react-router-dom";
 
-// Message page, laid out like the operation pages: the message in the first tab, the servers and an example in the
-// "Connection" tab, which a future websocket "Try it" could extend
 export function Message() {
   const { asyncSpec } = useContext(SpecContext);
   const entry = useMessageFromRouter();

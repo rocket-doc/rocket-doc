@@ -66,6 +66,10 @@ function documentKey(uri: string, base: string | undefined, openapi: string | un
   return url && /^https?:$/.test(url.protocol) ? withoutFragment(url) : null;
 }
 
+export function HasExternalRefs(value: unknown): boolean {
+  return externalURIs(value).size > 0;
+}
+
 function externalURIs(value: unknown, uris = new Set<string>()): Set<string> {
   if (typeof value !== 'object' || value === null) return uris;
   if (isRefObject(value) && IsExternalRef(value.$ref)) uris.add(SplitRef(value.$ref).uri);
@@ -89,9 +93,11 @@ export async function FetchExternalDocuments(
 
   const targets = (content: unknown, base: string | undefined) => [...externalURIs(content)].flatMap((uri) => {
     const key = documentKey(uri, base, locations.openapi);
-    if (key === null || key === locations.openapi || seen.has(key) || !isAllowed(new URL(key))) return [];
+    if (key === null || key === locations.openapi || seen.has(key)) return [];
     seen.add(key);
-    return [key];
+    if (isAllowed(new URL(key))) return [key];
+    errors.push(`${key}: host not allowed`);
+    return [];
   });
 
   for (let keys = targets(asyncapi, locations.asyncapi); keys.length > 0;) {
@@ -116,7 +122,6 @@ export function ExternalRefAllowList(specUrls: string[], allowedHosts: string[] 
   return (url) => /^https?:$/.test(url.protocol) && (origins.has(url.origin) || hosts.has(url.host) || hosts.has(url.origin));
 }
 
-// The credentials are only sent to the origins of the spec URLs, not to the other allowed hosts
 export function ExternalDocumentFetcher(
   auth: AuthInformations,
   isAllowed: (url: URL) => boolean,
@@ -129,7 +134,11 @@ export function ExternalDocumentFetcher(
     Object.entries(credentials.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value));
     const response = await fetch(url.toString(), { headers: credentials.headers ?? {}, method: 'GET' });
     if (!response.ok) throw new Error(`unexpected status ${response.status}`);
-    return ParseSpecContent(await response.text(), response.headers.get('content-type') ?? target.pathname);
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('text/html')) throw new Error('not a JSON or YAML document');
+    const content = ParseSpecContent(await response.text(), contentType || target.pathname);
+    if (typeof content !== 'object' || content === null || Array.isArray(content)) throw new Error('not a JSON or YAML document');
+    return content;
   };
 }
 
@@ -167,8 +176,8 @@ function schemaTarget(document: unknown, key: string, tokens: string[]): { lengt
   if ((first === '$defs' || first === 'definitions') && second !== undefined && child(document, first, second) !== undefined) {
     return { length: 2, name: second };
   }
-  if (isSpecDocument(document)) return null;
-  return { length: 0, name: fileName(key).replace(/\.(json|ya?ml)$/i, '') || 'schema' };
+  if (isSpecDocument(document) || (tokens.length > 0 && child(document, ...tokens) === undefined)) return null;
+  return { length: 0, name: fileName(key).replace(/(\.schema)?\.(json|ya?ml)$/i, '') || 'schema' };
 }
 
 // ResolveExternalRefs returns a copy of the AsyncAPI document whose external references are resolved against the

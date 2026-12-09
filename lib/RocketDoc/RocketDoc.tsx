@@ -13,7 +13,7 @@ import '@/index.css';
 import { AppConfig, DefaultConfig, Extensions, UserConfig } from "@/lib/config";
 import { AsyncAPIObject } from "@/lib/asyncapi_types";
 import { ConfigContext, ExtensionsContext, ModalContext, SpecContext, UserConfigContext } from "@/lib/context";
-import { DocumentLocations, ExternalDocumentFetcher, ExternalDocuments, ExternalRefAllowList, FetchExternalDocuments, ResolveExternalRefs } from "@/lib/external_refs";
+import { DocumentLocations, ExternalDocumentFetcher, ExternalDocuments, ExternalRefAllowList, FetchExternalDocuments, HasExternalRefs, ResolveExternalRefs } from "@/lib/external_refs";
 import { useIsMobile } from "@/lib/hooks/media";
 import usePersistentState from "@/lib/hooks/persistant";
 import { specificationCredentialsDefaultSchemeName } from "@/lib/local_storage";
@@ -48,7 +48,7 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
   const [spec, setSpec] = useState<OpenAPIObject | null>(null);
   const [asyncSpec, setAsyncSpec] = useState<AsyncAPIObject | null>(null);
   const [locations, setLocations] = useState<DocumentLocations>({});
-  const [external, setExternal] = useState<{ documents: ExternalDocuments; error: string }>(noExternalDocuments);
+  const [external, setExternal] = useState<ExternalState>(noExternalDocuments);
   const [modalOpen, setModalOpen] = useState(false);
   const [userConfig, setUserConfig] = usePersistentState<UserConfig>("userConfig", { darkMode: false });
   const [navbarSize, setNavbarSize] = usePersistentState("navbarSize", 0.21111);
@@ -83,11 +83,18 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
     const isAllowed = ExternalRefAllowList(urls, allowedHosts?.split(","), window.location.href);
     const fetchDocument = ExternalDocumentFetcher(authInfos, isAllowed, ExternalRefAllowList(urls, [], window.location.href));
     FetchExternalDocuments(asyncSpec, locations, fetchDocument, isAllowed).then(({ documents, errors }) => {
-      if (!cancelled) setExternal({ documents, error: errors.length ? `Could not load the referenced documents ${errors.join(", ")}` : "" });
+      if (!cancelled) setExternal({
+        documents,
+        error: errors.length ? `Could not load the referenced documents ${errors.join(", ")}` : "",
+        asyncSpec,
+        locations,
+      });
     });
     return () => { cancelled = true };
   }, [asyncSpec, locations, authInfos, specUrls, allowedHosts]);
   const loadError = [specError, external.error].filter(Boolean).join(". ");
+  const loadingExternal = !!asyncSpec && HasExternalRefs(asyncSpec)
+    && (external.asyncSpec !== asyncSpec || external.locations !== locations);
 
   // Imported files replace every loaded document, documents from different sources are never mixed
   const replaceSpecs = (documents: ParsedSpec[]) => {
@@ -135,7 +142,8 @@ export default function RocketDoc({ logo, config, extensions, showFileImport, sp
         description={loadError}
         action={<Button size="small" onClick={reloadSpec} loading={loadingSpec}>Retry</Button>}
       />}
-      {hasSpec && <RouteBoundary><Routes>
+      {hasSpec && loadingExternal && <div className="flex justify-center p-8"><Spin tip="Loading the referenced documents"><div className="p-8" /></Spin></div>}
+      {hasSpec && !loadingExternal && <RouteBoundary><Routes>
         <Route path="*" element={<ErrorElement title="Not Found" message="The page you are looking for does not exist, or not for this spec" />} />
         <Route index element={<Home />} />
         <Route path="/operations/:method/:path" element={<Operation kind="path" />} />
@@ -229,7 +237,9 @@ function SpecPlaceholder({ loading, error, onLoad, securityRequirement }: SpecPl
   )
 }
 
-const noExternalDocuments = { documents: new Map(), error: "" };
+type ExternalState = { documents: ExternalDocuments; error: string; asyncSpec?: AsyncAPIObject; locations?: DocumentLocations };
+
+const noExternalDocuments: ExternalState = { documents: new Map(), error: "" };
 
 function useBodyDarkClass(cfg: UserConfig) {
   useEffect(() => {
