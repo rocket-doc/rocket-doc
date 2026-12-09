@@ -26,7 +26,7 @@ export function FieldUnderlying({
           }}>
             {o.title || `One Of ${i}`}
           </td>
-          {!underlyingIsObject && <td className="pl-1">
+          {!underlyingIsObject && <td className="pl-1 w-full">
             <ColoredType type={parsedUnderlying.fullTypeString} rootType={parsedUnderlying.rootType} />
           </td>}
         </tr>

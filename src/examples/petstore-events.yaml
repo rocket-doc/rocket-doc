@@ -3,8 +3,8 @@ info:
   title: Swagger Petstore events
   version: 1.0.0
   description: |
-    Real-time events of the Swagger Petstore, over a websocket. Load it next to `petstore.yaml` to see both
-    documents side by side: `Pet` and `Error` are declared identically by both, `Pets` differs.
+    Real-time events of the Swagger Petstore, over a websocket. `Pet` and `Error` are referenced from
+    `petstore.yaml` and listed once when both documents are loaded, `Pets` is declared by both and differs.
 
     Every message is a JSON object `{"type": <message type>, "data": <payload>}`.
     Client messages carrying a `requestId` header are answered with a message carrying the same `requestId`.
@@ -113,32 +113,6 @@ operations:
       - $ref: '#/channels/orders/messages/error'
 components:
   schemas:
-    # Same as in petstore.yaml, listed once
-    Pet:
-      type: object
-      required:
-        - id
-        - name
-      properties:
-        id:
-          type: integer
-          format: int64
-        name:
-          type: string
-        tag:
-          type: string
-    # Same as in petstore.yaml, listed once
-    Error:
-      type: object
-      required:
-        - code
-        - message
-      properties:
-        code:
-          type: integer
-          format: int32
-        message:
-          type: string
     # Differs from petstore.yaml, both are listed
     Pets:
       type: object
@@ -147,7 +121,7 @@ components:
         pets:
           type: array
           items:
-            $ref: '#/components/schemas/Pet'
+            $ref: 'petstore.yaml#/components/schemas/Pet'
         tag:
           type: string
     Order:
@@ -223,18 +197,18 @@ components:
       name: petCreated
       summary: A pet was added to the store
       payload:
-        $ref: '#/components/schemas/Pet'
+        $ref: 'petstore.yaml#/components/schemas/Pet'
     petUpdated:
       name: petUpdated
       summary: A pet was updated
       payload:
-        $ref: '#/components/schemas/Pet'
+        $ref: 'petstore.yaml#/components/schemas/Pet'
     petAdopted:
       name: petAdopted
       summary: A pet was adopted, replaced by orderStatusChanged
       deprecated: true
       payload:
-        $ref: '#/components/schemas/Pet'
+        $ref: 'petstore.yaml#/components/schemas/Pet'
     placeOrder:
       name: placeOrder
       summary: Places an order for a pet
@@ -266,7 +240,7 @@ components:
       correlationId:
         $ref: '#/components/correlationIds/requestId'
       payload:
-        $ref: '#/components/schemas/Error'
+        $ref: 'petstore.yaml#/components/schemas/Error'
   securitySchemes:
     apiKey:
       type: httpApiKey

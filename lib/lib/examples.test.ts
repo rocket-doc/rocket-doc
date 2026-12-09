@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import { CountMessages, ExtractChannels } from './asyncapi';
+import { IsExternalRef, ResolveExternalRefs } from './external_refs';
 import { GetRef } from './ref';
 import { FindSchema, MergeSchemas } from './schemas';
 import { ParseSpecDocument } from './spec_parsing';
@@ -25,7 +26,7 @@ function collectRefs(value: unknown, refs: string[] = []): string[] {
 describe('bundled examples', () => {
   it.each(readdirSync(examplesDir))('only hold resolvable references (%s)', (name) => {
     const { spec } = loadExample(name);
-    collectRefs(spec).forEach((ref) => expect(() => GetRef({ $ref: ref }, spec), ref).not.toThrow());
+    collectRefs(spec).filter((ref) => !IsExternalRef(ref)).forEach((ref) => expect(() => GetRef({ $ref: ref }, spec), ref).not.toThrow());
   });
 
   it('pair petstore-events.yaml with petstore.yaml', () => {
@@ -38,8 +39,11 @@ describe('bundled examples', () => {
     expect(CountMessages(channels)).toBe(11);
     channels.forEach(({ messages }) => messages.forEach(({ id, actions }) => expect(actions, id).toHaveLength(1)));
 
-    // Pet and Error are identical in both documents and listed once, Pets differs and is listed twice
-    const schemas = MergeSchemas(openapi.spec, asyncapi.spec);
+    const locations = { openapi: 'https://example.com/petstore.yaml', asyncapi: 'https://example.com/petstore-events.yaml' };
+    const resolved = ResolveExternalRefs(asyncapi.spec, openapi.spec, locations)!;
+    collectRefs(resolved).forEach((ref) => expect(() => GetRef({ $ref: ref }, resolved), ref).not.toThrow());
+
+    const schemas = MergeSchemas(openapi.spec, resolved);
     expect(FindSchema(schemas, 'asyncapi', 'Pet')?.sources).toEqual(['openapi', 'asyncapi']);
     expect(FindSchema(schemas, 'asyncapi', 'Error')?.sources).toEqual(['openapi', 'asyncapi']);
     expect(schemas.filter(({ name }) => name === 'Pets').map(({ source }) => source)).toEqual(['openapi', 'asyncapi']);

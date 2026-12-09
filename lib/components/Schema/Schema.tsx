@@ -1,11 +1,12 @@
 import { DirectionBadges } from "@/components/AsyncAPI/Direction";
+import { BrokenRefText } from "@/components/BrokenRefText";
 import { Error } from "@/components/Error/Error";
 import { MethodBadge } from "@/components/MethodBadge";
 import { MessageRoute } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import { useSchemaFromRouter } from "@/lib/hooks/router";
 import { OperationRoute } from "@/lib/operations";
-import { GetRef } from "@/lib/ref";
+import { ResolveRef } from "@/lib/ref";
 import { SchemaSource, SchemaUsages } from "@/lib/schemas";
 import { SpecDocument } from "@/lib/spec_parsing";
 import { ParseType } from "@/lib/types";
@@ -32,7 +33,7 @@ export function Schema({ schema, spec }: SchemaProps) {
   if (!parsedType.underlyingObject && !parsedType.underlyingObjects) return <ColoredType type={parsedType.fullTypeString} rootType={parsedType.rootType} />;
   return (
     <>
-      <table>
+      <table className="w-full">
         <tbody>
           <ObjectRows depth={0} type={parsedType} spec={spec} />
         </tbody>
@@ -53,7 +54,8 @@ export function SchemaPage({ source }: { source: SchemaSource }) {
   if (!entry || !usages) return <Error title="Schema not found in current spec" />;
 
   const { name, document } = entry;
-  const schema = GetRef<SchemaObject>(entry.schema, document)[0];
+  const resolved = ResolveRef<SchemaObject>(entry.schema, document);
+  const schema: SchemaObject = resolved.value ?? {};
   const parsedType = ParseType(schema, document, []);
 
   return (
@@ -63,19 +65,20 @@ export function SchemaPage({ source }: { source: SchemaSource }) {
         {!!spec && !!asyncSpec && entry.sources.map((source) => <Tag key={source} className="m-0">{sourceLabels[source]}</Tag>)}
       </div>
       {entry.sources.length > 1 && <small className="opacity-70">
-        Declared with the same content by both documents.
+        Shared by both documents, with the same content.
       </small>}
       {schema.description && <MarkdownWithUrl>{schema.description}</MarkdownWithUrl>}
       <UsedBy usages={usages} />
       <Divider />
+      {resolved.error && <BrokenRefText error={resolved.error} />}
       {
         parsedType.underlyingObjects ? <h3 className="my-1 text-xl">{parsedType.isAllOf ? "All of" : "One of"}</h3> : null
       }
-      <table>
+      {!resolved.error && <table className="w-full">
         <tbody>
           <Field spec={document} type={parsedType} depth={0} hideBase name={name} />
         </tbody>
-      </table>
+      </table>}
     </div>)
 }
 

@@ -40,7 +40,7 @@ export function FieldBase({
             </div>
           </div>
         </td>
-        <td>
+        <td className="w-full">
           {type.underlyingObjects ?
             (type.isAllOf ? "all of..." : "one of...") :
             <><ColoredType type={type.fullTypeString} rootType={type.rootType} />{type.schema?.["x-unit"] && <span className="ml-1 text-xs text-gray-400">({type.schema["x-unit"]})</span>}</>}

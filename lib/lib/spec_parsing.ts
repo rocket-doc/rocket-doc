@@ -7,9 +7,12 @@ import { IsYamlMediaType } from './media_type';
 // Both are JSON documents in which local `$ref` are resolved.
 export type SpecDocument = OpenAPIObject | AsyncAPIObject;
 
-export type ParsedSpec =
+export type ParsedSpec = (
   | { kind: 'openapi'; spec: OpenAPIObject }
-  | { kind: 'asyncapi'; spec: AsyncAPIObject };
+  | { kind: 'asyncapi'; spec: AsyncAPIObject }
+) & {
+  location?: string;
+};
 
 // ParseSpecContent parses a raw specification document.
 // YAML is used when the content type (or the file name) says so, JSON otherwise.

@@ -36,6 +36,7 @@ The goal of this project is to provide a simple and easy-to-use tool, with minim
   - [Channels, operations \& messages](#channels-operations--messages)
   - [Message direction](#message-direction)
   - [Schemas of both documents](#schemas-of-both-documents)
+  - [External references](#external-references)
 - [Contributing](#contributing)
   - [Installation](#installation)
   - [Running the Application](#running-the-application)
@@ -140,6 +141,7 @@ You can configure the Rocket Doc component using the following options, either a
 | `asyncApiUrl`                | `async-api-url`                 | `string`                 | The URL of an AsyncAPI 3 specification file, rendered alongside the OpenAPI one (or alone). See [AsyncAPI support map](#asyncapi-support-map). |
 | `specRequiredSecurity`       | `spec-required-security`        | OpenAPI `SecurityScheme` | The security scheme required to access the specifications (OpenAPI and AsyncAPI, a single set of credentials is asked for both). It matches the OpenAPI specification for a security scheme. |
 | `specRequiredSecurityScopes` | `spec-required-security-scopes` | `string[]`               | The scopes required for the security scheme.                                                                                           |
+| `externalRefAllowedHosts`    | `external-ref-allowed-hosts`    | `string[]`               | Hosts the [external references](#external-references) of the AsyncAPI document may be fetched from (without credentials), besides the origins of the spec URLs. Comma separated as an attribute. |
 | `showFileImport`             | `show-file-import`              | `boolean`                | A boolean flag to show or hide the file import option in the UI.                                                                       |
 | `extensions`                 | `extensions`                    | `Extensions`             | An object containing extensions to customize the behavior of the documentation.                                                        |
 
@@ -357,7 +359,7 @@ AsyncAPI file together to view both side by side.
 | `components.schemas`           | Full    | Listed in the "Schemas" sidebar section, see [Schemas of both documents](#schemas-of-both-documents) |
 | `components.securitySchemes`   | Full    | Every AsyncAPI scheme type is described, nothing is executed                |
 | `bindings` / `traits`          | None    | Ignored                                                                     |
-| `$ref`                         | Full    | Local references, broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
+| `$ref`                         | Full    | Local and [external references](#external-references), broken ones are handled as for OpenAPI, see [Broken references](#broken-references) |
 
 ## Channels, operations & messages
 
@@ -381,18 +383,18 @@ Channels, messages and their operation ids are indexed by the sidebar filter and
 
 ## Message direction
 
-AsyncAPI 3 actions describe what the documented application does: a `receive` operation means the API receives the
-message, a `send` operation means the API sends it. As readers are usually clients of the API, the direction is shown
-from their side, with the AsyncAPI action in the tooltip:
+Badges show the AsyncAPI action of the documented server, the tooltip explains it from the client side:
 
-| Action    | Icon     | Badge          | Meaning                              |
-| --------- | -------- | -------------- | ------------------------------------ |
-| `receive` | Upload   | `Client → API` | Sent by clients, received by the API |
-| `send`    | Download | `API → Client` | Sent by the API, received by clients |
+| Action    | Icon     | Badge     | Meaning                                              |
+| --------- | -------- | --------- | ---------------------------------------------------- |
+| `receive` | Upload   | `RECEIVE` | Clients send the message, the server receives it     |
+| `send`    | Download | `SEND`    | The server sends the message, clients receive it     |
 
-A message exchanged by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
-The sidebar only shows the icons, like it only shows the HTTP methods text, a legend under the section title recalls
-their meaning ("Sent by client" / "Sent by API").
+A message used by both kinds of operations shows both badges, a message no operation references shows `• Unknown`.
+The sidebar only shows the icons, with a legend under the section title ("Received by server" / "Sent by server").
+
+Channel and message pages are laid out like the operation pages: the description, parameters, headers and message
+body in a first tab, the servers and an example message in a "Connection" tab.
 
 ## Schemas of both documents
 
@@ -406,6 +408,23 @@ AsyncAPI.
   section (`REST`, `WebSocket`...).
 
 Each schema page lists the REST operations and AsyncAPI messages using it, directly or through other schemas.
+
+## External references
+
+External references of the AsyncAPI document (`{"$ref": "doc.json#/components/schemas/Pet"}`, `common.json#/$defs/Error`,
+`https://schemas.example.com/pet.json`) are resolved against the URL of the document containing them:
+
+- a reference to the OpenAPI document loaded alongside (same URL, queries ignored; same file name for imported files)
+  uses it, it is never fetched again,
+- other documents are fetched once each, from the origins of the spec URLs (with the credentials of
+  `specRequiredSecurity`) and the hosts of `externalRefAllowedHosts` (without credentials) only; references inside
+  them are resolved the same way,
+- referenced schemas (`components.schemas.<name>`, `$defs.<name>`, `definitions.<name>`, or a whole JSON schema file
+  named after it) are listed in the "Schemas" section like local ones. The OpenAPI ones are listed once with both
+  usages; a name already declared with another content gets a suffix: `Pet (OpenAPI)`, `Error (common.json)`,
+- documents that cannot be fetched (hosts not allowed, failed requests, responses which are not JSON or YAML documents)
+  are reported above the documentation, their references render as broken references. Pages wait for the fetched
+  documents before rendering.
 
 # Contributing
 

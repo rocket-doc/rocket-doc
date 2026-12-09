@@ -11,7 +11,7 @@ async function parseFile(file: File): Promise<ParsedSpec> {
     throw new Error(`Unsupported file format: ${file.name}`);
   }
   try {
-    return ParseSpecDocument(await file.text(), file.name);
+    return { ...ParseSpecDocument(await file.text(), file.name), location: file.name };
   } catch (e) {
     throw new Error(`Could not parse ${file.name}: ${e instanceof Error ? e.message : e}`);
   }

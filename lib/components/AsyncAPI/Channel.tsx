@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { AsyncMessageEntry, ChannelServers, MessageRoute } from "@/lib/asyncapi";
 import { SpecContext } from "@/lib/context";
 import { useChannelFromRouter } from "@/lib/hooks/router";
-import { Table, Tag, Typography } from "antd";
+import { Table, Tabs, Typography } from "antd";
 import { useContext, useMemo } from "react";
 import { Link } from "react-router-dom";
 
@@ -27,10 +27,11 @@ export function Channel() {
   const { channel } = entry;
   const hasParameters = Object.keys(channel.parameters ?? {}).length > 0;
   return (
-    <div className="m-2 max-w-5xl flex flex-col gap-3">
+    <div className="m-2 max-w-5xl">
       <PageHeader
-        badge={<Tag color="cyan" className="m-0">Channel</Tag>}
+        badge={<span className="rd-channel-badge rd-method-badge !text-sm">Channel</span>}
         title={entry.title}
+        monoTitle
         summary={channel.summary}
         meta={<>
           {entry.address && <Typography.Text code copyable className="font-mono">{entry.address}</Typography.Text>}
@@ -38,22 +39,34 @@ export function Channel() {
         </>}
       />
 
-      {channel.description && <MarkdownWithUrl>{channel.description}</MarkdownWithUrl>}
-
-      <div>
-        <h2 className="text-xl">Servers</h2>
-        <SectionBoundary><AsyncServers spec={asyncSpec} servers={servers} address={entry.address} /></SectionBoundary>
-      </div>
-
-      {hasParameters && <div>
-        <h2 className="text-xl">Parameters</h2>
-        <SectionBoundary><ChannelParameters spec={asyncSpec} channel={channel} /></SectionBoundary>
-      </div>}
-
-      <div>
-        <h2 className="text-xl">Messages</h2>
-        <MessagesTable messages={entry.messages} />
-      </div>
+      <Tabs
+        items={[
+          {
+            key: "description",
+            label: "Description",
+            children: <>
+              {channel.description && <>
+                <h2 className="text-2xl">Description</h2>
+                <MarkdownWithUrl className="m-2 mr-0">{channel.description}</MarkdownWithUrl>
+              </>}
+              {hasParameters && <>
+                <h2 className="text-2xl">Parameters</h2>
+                <SectionBoundary resetKey={entry.id}><ChannelParameters spec={asyncSpec} channel={channel} /></SectionBoundary>
+              </>}
+              <h2 className="text-2xl">Messages</h2>
+              <MessagesTable messages={entry.messages} />
+            </>,
+          },
+          {
+            key: "connection",
+            label: "Connection",
+            children: <>
+              <h2 className="text-2xl">Servers</h2>
+              <SectionBoundary resetKey={entry.id}><AsyncServers spec={asyncSpec} servers={servers} address={entry.address} /></SectionBoundary>
+            </>,
+          },
+        ]}
+      />
     </div>
   )
 }

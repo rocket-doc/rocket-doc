@@ -28,6 +28,7 @@ function rocketPropsFromElement(rocketDoc: Element): AppProps {
     asyncApiUrl: rocketDoc.getAttribute("async-api-url") ?? undefined,
     specRequiredSecurity: parseJSONBestEffort(rocketDoc.getAttribute("spec-required-security")),
     specRequiredSecurityScopes: rocketDoc.getAttribute("spec-required-security-scopes")?.split(",") ?? undefined,
+    externalRefAllowedHosts: rocketDoc.getAttribute("external-ref-allowed-hosts")?.split(",") ?? undefined,
     config: parseJSONBestEffort(rocketDoc.getAttribute("config")),
     extensions: {
       fieldDetails: fieldDetailsExtension(rocketDoc.getAttribute("extensions-field-details")),
