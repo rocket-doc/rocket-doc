@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+  ### Fixed
+
+## [1.3.0] - 2026-12-09
+
   ### Features
 
   - AsyncAPI external references are resolved: the OpenAPI document loaded alongside is reused (its schemas listed
